@@ -20,7 +20,7 @@ twait() {
   child_id=$1
   shift
 
-  task_output=$(task add ··❭ "$@" +⇻ pri:L est:0 sch:later)
+  task_output=$(task add ··❭ "$@" +⇻ pri:L dur:1s sch:later)
   echo "$task_output"
 
   # Extraire l'ID depuis la sortie (ex: "Created task 42.")
