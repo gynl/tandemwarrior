@@ -1,0 +1,52 @@
+#!/bin/bash
+
+# Wrapper pour lancer Taskwarrior et déclencher Timewarrior avec tag TW-<uuid>
+
+# Fonction pour générer le tag TW-<uuid>
+refresh_tmux() {
+    if [ -n "$TMUX" ]; then
+          tmux send-keys -t tasking:0.0 C-u "clear -x" C-m
+          tmux send-keys -t tasking:0.0 C-u "eisenhower2.py" C-m
+    fi
+}
+
+tw_tag() {
+    local id="$1"
+    local uuid
+    uuid=$(task _get "$id.uuid")
+    echo "-TW-${uuid:0:8}"  # on prend seulement les 8 premiers caractères de l'UUID
+}
+
+# Tâche à démarrer ?
+if [[ "$2" == "start" && -n "$1" ]]; then
+    desc=$(task _get "$1.description")
+    tag=$(tw_tag "$1")
+    timew start "$tag" "$desc"
+    task "$1" start
+    refresh_tmux
+    exit 0
+fi
+
+# Tâche à arrêter ?
+if [[ "$2" == "stop" && -n "$1" ]]; then
+    desc=$(task _get "$1.description")
+    tag=$(tw_tag "$1")
+    timew stop "$tag" "$desc"
+    task "$1" stop
+    refresh_tmux
+    exit 0
+fi
+
+# Tâche à arrêter après clôture ?
+if [[ "$2" == "done" && -n "$1" ]]; then
+    desc=$(task _get "$1.description")
+    tag=$(tw_tag "$1")
+    timew stop "$tag" "$desc"
+    task "$1" done
+    refresh_tmux
+    exit 0
+fi
+
+# Autres commandes passées directement à task
+task "$@"
+refresh_tmux

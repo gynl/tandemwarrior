@@ -1,0 +1,183 @@
+# taskwarrior #
+###############
+tt() {
+  if [ -n "$TMUX" ]; then
+      current_session=$(tmux display-message -p "#{session_name}")
+      current_window=$(tmux display-message -p "#{window_index}")
+      current_pane=$(tmux display-message -p "#{pane_index}")
+      if [ "$current_session" = "tasking" ] && [ "$current_window" = "0" ] && [ "$current_pane" = "1" ]; then
+          tmux send-keys -t tasking:0.0 C-u "clear -x" C-m
+          tmux send-keys -t tasking:0.0 C-u "~/eisenhower2.py $@" C-m
+          return
+      fi
+  fi
+  clear -x
+  ~/eisenhower2.py "$@"
+  task _summary
+}
+
+twait() {
+  child_id=$1
+  shift
+
+  task_output=$(task add ··❭ "$@" +⇻ pri:L est:0 sch:later)
+  echo "$task_output"
+
+  # Extraire l'ID depuis la sortie (ex: "Created task 42.")
+  new_id=$(echo "$task_output" | grep -oP 'Created task\s+\K\d+')
+
+  if [ -z "$new_id" ]; then
+    echo "❌ Impossible de trouver l'ID de la nouvelle tâche."
+    return 1
+  fi
+
+  echo "Ajout de la dépendance : tâche $child_id dépend de $new_id"
+
+  task "$child_id" modify dep:$new_id
+  if [ -n "$TMUX" ]; then
+      tt
+  fi
+}
+
+tbef() {
+  child_id=$1
+  shift
+
+  task_output=$(task add "$@")
+  echo "$task_output"
+
+  # Extraire l'ID depuis la sortie (ex: "Created task 42.")
+  new_id=$(echo "$task_output" | grep -oP 'Created task\s+\K\d+')
+
+  if [ -z "$new_id" ]; then
+    echo "❌ Impossible de trouver l'ID de la nouvelle tâche."
+    return 1
+  fi
+
+  echo "Ajout de la dépendance : tâche $child_id dépend de $new_id"
+
+  task "$child_id" modify dep:$new_id
+  if [ -n "$TMUX" ]; then
+      tt
+  fi
+}
+
+# Récupérer les tâches blockée par id (≍ task depends:$(task _get XX.uuid) ids)
+# tblb<id|uuid>
+# Exemple : tblb 12
+tblb() {
+  local ref="$1"
+  if [[ -z "$ref" ]]; then
+    echo "Usage : tblb <id|uuid>" >&2
+    return 2
+  fi
+
+  # Si c'est un ID numérique, on récupère l'UUID correspondant
+  if [[ "$ref" =~ ^[0-9]+$ ]]; then
+    local uuid
+    uuid="$(task _get "$ref.uuid" 2>/dev/null)"
+    if [[ -z "$uuid" ]]; then
+      echo "Impossible de résoudre l'ID $ref en UUID (tâche introuvable ?)" >&2
+      return 1
+    fi
+    ref="$uuid"
+  fi
+
+  # Exécute le rapport demandé (ls) avec les overrides fournis
+  task "depends.contains:$ref" \
+    rc.report.ls.columns=id,description \
+    rc.report.ls.labels=id,desc \
+    rc.report.ls.filter= \
+    rc.color:0 \
+    rc.verbose=nothing \
+    ls
+}
+``
+
+
+tdead() {
+    local id=$1
+    shift
+    output=$(task "$id" modify +ujpê due: sch:later pri:L)
+    echo "$local_id modifiée"
+}
+turg() {
+    # Récupérer l’ID de la tâche active
+    local current_id
+    current_id=$(task +ACTIVE _ids)
+
+    # Stopper la tâche actuelle
+    # task "$current_id" stop >/dev/null ## Je préfère continuer à voir qu’elle est démarrée dans taskwarrior
+    timew stop >/dev/null
+
+    # Créer la tâche urgence
+    local new_id
+    new_id=$(task add "${1:-interruption}" +╏ pri:M due:now | grep -oP '(?<=Created task )[0-9]+')
+
+
+    # La démarrer
+    task "$new_id" start >/dev/null
+    # Synchroniser Timewarrior (tag = TWXXXX par exemple)
+    local uuid
+    uuid=$(task "$new_id" _uuid | cut -d - -f1)
+
+    timew start "-TW-$uuid" >/dev/null
+
+    echo "🚨 Nouvelle tâche urgence créée : ID $new_id"
+    echo "Timewarrior tag -TW-$uuid"
+  if [ -n "$TMUX" ]; then
+      tt
+  fi
+}
+
+tren() {
+    local id="$1"
+    shift
+    local new_desc="$*"
+
+    #Vérifier présence ID
+    if [[ -z "$id" || ! "$id" =~ ^[0-9]+$ || -z "$new_desc" ]]; then
+        echo "Manque l’ID !"
+        return 1
+    fi
+
+    local uuid=$(task $id _uuid | cut -d - -f1)
+    local current_desc=$(task _get "$uuid".description)
+
+    if [[ "$current_desc" != "interruption" ]]; then
+        echo "La tâche actuelle est : \"$current_desc\""
+        read -p "Voulez-vous vraiment la renommer ? (o/[N])" confirm
+        if [[ "$confirm" != "o" && "$confirm" != "O" ]]; then
+            echo "Opération annulée."
+            return 1
+        fi
+    fi
+
+
+    if [[ -z "$id" || -z "$new_desc" ]]; then
+        echo "Usage: tren <id> <nouvelle description>"
+        return 1
+    fi
+
+    # Modifier la tâche Taskwarrior
+    task "$id" modify "$new_desc"
+
+    # Exporter tous les intervalles en JSON
+    local tmpfile=$(mktemp)
+    timew export :ids > "$tmpfile"
+
+    # Extraire les UUID des intervalles contenant TW$id
+    jq -r ".[] | select(.tags[]? == \"-TW-$uuid\") | .id" "$tmpfile" | while read interval_id; do
+        timew untag @"$interval_id" :all
+        timew tag @"$interval_id" "-TW-$uuid" "$new_desc"
+    done
+
+    rm -f "$tmpfile"
+
+    echo "✏️ Tâche $id renommée et synchronisée avec Timewarrior (-TW-$uuid)."
+  if [ -n "$TMUX" ]; then
+      tt
+  fi
+}
+
+
