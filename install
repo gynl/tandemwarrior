@@ -4,6 +4,7 @@
 - pour config-nautical.toml --> dans ~
 - pour taskrc --> dans ~
 - pour taskw --> dans .bin
+- pour start.sh --> dans ~
 
 ## Les changements dans .bashrc :
 
