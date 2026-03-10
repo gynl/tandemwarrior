@@ -1,4 +1,4 @@
-#!/home/geo/.venv/eisenhower/bin/python
+#!/usr/bin/env python3
 # taskfollow.py — version corrigée avec matching UUID robuste et affichage fiable
 
 import subprocess
