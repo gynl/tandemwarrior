@@ -5,7 +5,7 @@ tmux new-session -s tasking \; \
   select-pane -t 0 \; \
   send-keys "tt" C-m \; \
   select-pane -t 2 \; \
-  send-keys "taskfollow.py" C-m \; \
+  send-keys "taskfollow" C-m \; \
   split-window -v -l 6 \; \
   select-pane -t 1
 

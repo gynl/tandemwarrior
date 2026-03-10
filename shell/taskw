@@ -6,7 +6,7 @@
 refresh_tmux() {
     if [ -n "$TMUX" ]; then
           tmux send-keys -t tasking:0.0 C-u "clear -x" C-m
-          tmux send-keys -t tasking:0.0 C-u "eisenhower2.py" C-m
+          tmux send-keys -t tasking:0.0 C-u "eisenhower" C-m
     fi
 }
 

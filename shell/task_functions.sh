@@ -2,13 +2,18 @@
 ###############
 tt() {
   if [ -n "$TMUX" ]; then
-      tmux send-keys -t tasking:0.0 C-u "clear -x" C-m
-      tmux send-keys -t tasking:0.0 C-u "$(printf '%s 'eisenhower2.py "$@")" C-m
-  else
-      clear -x
-      eisenhower2.py "$@"
-      task _summary
+      current_session=$(tmux display-message -p "#{session_name}")
+      current_window=$(tmux display-message -p "#{window_index}")
+      current_pane=$(tmux display-message -p "#{pane_index}")
+      if [ "$current_session" = "tasking" ] && [ "$current_window" = "0" ] && [ "$current_pane" = "1" ]; then
+          tmux send-keys -t tasking:0.0 C-u "clear -x" C-m
+          tmux send-keys -t tasking:0.0 C-u "eisenhower $@" C-m
+          return
+      fi
   fi
+  clear -x
+  eisenhower "$@"
+  task _summary
 }
 
 twait() {
@@ -107,7 +112,7 @@ turg() {
 
     # Créer la tâche urgence
     local new_id
-    new_id=$(task add "${1:-interruption}" +╏ pri:M due:now est:1 | grep -oP '(?<=Created task )[0-9]+')
+    new_id=$(task add "${1:-interruption}" +╏ pri:M due:now | grep -oP '(?<=Created task )[0-9]+')
 
 
     # La démarrer
@@ -174,3 +179,5 @@ tren() {
       tt
   fi
 }
+
+
