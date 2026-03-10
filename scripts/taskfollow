@@ -42,12 +42,14 @@ def get_timewarrior_active():
 def get_timewarrior_tags():
     """
     Récupère le tag1 et le tag2 de la tâche active.
-    tag1 = "-TW-<UUID>" (celui qui nous intéresse)
-    tag2 = description (parfois vide)
+    tag1 = "--<pc-id>-" (identifiant du pc)
+    tag2 = "-TW-<UUID>" (celui qui nous intéresse)
+    tag3 = description (parfois vide)
     """
     tag1 = timew_get(["timew", "get", "dom.active.tag.1"])
     tag2 = timew_get(["timew", "get", "dom.active.tag.2"])
-    return tag1, tag2
+    tag3 = timew_get(["timew", "get", "dom.active.tag.3"])
+    return tag1, tag2, tag3
 
 
 def get_timewarrior_duration():
@@ -134,20 +136,20 @@ def build_table():
 
     if active:
         # Tags timewarrior
-        current_tag1, current_tag2 = get_timewarrior_tags()
+        current_tag1, current_tag2, current_tag3 = get_timewarrior_tags()
         duration = get_timewarrior_duration()
 
         # Extraction UUID depuis tag "-TW-<UUID>"
-        if current_tag1 and current_tag1.startswith("-TW-"):
-            current_uuid = current_tag1[len("-TW-"):].strip().lower()
+        if current_tag2 and current_tag2.startswith("-TW-"):
+            current_uuid = current_tag2[len("-TW-"):].strip().lower()
 
         # Matching via UUID
         current_task = match_task_by_uuid(tasks, current_uuid)
 
         # Fallback par description si Timewarrior n'a pas le second tag
-        if not current_task and current_tag2:
+        if not current_task and current_tag3:
             for t in tasks:
-                if t.get("description", "").strip() == current_tag2.strip():
+                if t.get("description", "").strip() == current_tag3.strip():
                     current_task = t
                     break
 
