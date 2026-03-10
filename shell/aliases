@@ -18,6 +18,6 @@ alias ts='task sync'
 alias tctrl='task context none && task all -h -p -COMPLETED -DELETED'
 alias tw='timew'
 alias teod='task end:today timesheet && tw sum && tw gaps'
-alias tics='tw2ics --date $(date -I)'
+alias tics='tw2ics --date $(date -I) && tws --date $(date -I)'
 
 # beancount
