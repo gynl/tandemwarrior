@@ -21,7 +21,7 @@ tw_tag() {
 if [[ "$2" == "start" && -n "$1" ]]; then
     desc=$(task _get "$1.description")
     tag=$(tw_tag "$1")
-    timew start "$tag" "${TASKW_PC_TAG}" "$desc"
+    timew start "$tag" "--${TASKW_PC_TAG}" "$desc"
     task "$1" start
     refresh_tmux
     exit 0
@@ -31,7 +31,7 @@ fi
 if [[ "$2" == "stop" && -n "$1" ]]; then
     desc=$(task _get "$1.description")
     tag=$(tw_tag "$1")
-    timew stop "$tag" "${TASKW_PC_TAG}" "$desc"
+    timew stop "$tag" "--${TASKW_PC_TAG}" "$desc"
     task "$1" stop
     refresh_tmux
     exit 0
@@ -41,7 +41,7 @@ fi
 if [[ "$2" == "done" && -n "$1" ]]; then
     desc=$(task _get "$1.description")
     tag=$(tw_tag "$1")
-    timew stop "$tag" "${TASKW_PC_TAG}" "$desc"
+    timew stop "$tag" "--${TASKW_PC_TAG}" "$desc"
     task "$1" done
     refresh_tmux
     exit 0
