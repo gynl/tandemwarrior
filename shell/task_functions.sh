@@ -92,13 +92,12 @@ tblb() {
     rc.verbose=nothing \
     ls
 }
-``
 
 
 tdead() {
     local id=$1
     shift
-    output=$(task "$id" modify +ujpê due: sch:later pri:L)
+    output=$(task "$id" modify +dead due: sch:later pri:L)
     echo "$local_id modifiée"
 }
 turg() {
@@ -121,7 +120,7 @@ turg() {
     local uuid
     uuid=$(task "$new_id" _uuid | cut -d - -f1)
 
-    timew start "-TW-$uuid" >/dev/null
+    timew start "--${TASKW_PC_TAG}" "-TW-$uuid" >/dev/null
 
     echo "🚨 Nouvelle tâche urgence créée : ID $new_id"
     echo "Timewarrior tag -TW-$uuid"
