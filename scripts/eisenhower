@@ -364,7 +364,7 @@ def build_table(tasks, title, color, sort_by_duration=False):
 
         # Styles
         dead = False
-        if any("ujpê" in element for element in tags):
+        if any("dead" in element for element in tags):
             dead = True
             substyle = "grey15"
         elif started:
