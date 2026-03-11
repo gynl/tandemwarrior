@@ -1,9 +1,11 @@
 #!/usr/bin/python3
 # -*- coding: utf-8 -*-
 """
-version: 163.06
+version: 163.11
 
 Historique des modifications :
+    - 163.11 :
+        * Affichage en cas de terminal court
     - 163.06 :
         * Adaptation du filtre "dur"
         * Ajout de duration_to_minutes(iso)
@@ -447,21 +449,38 @@ def display_matrix(quadrants, sort_by_duration=False, show_blocked=True):
         for k in ("IU","INU","NIU","NINU"):
             quadrants[k] = [t for t in quadrants[k] if not t[6]] # t[6] = blocked
 
-    grid = Table(expand=True, show_header=False, show_lines=True, box=box.MINIMAL, padding=(0,0))
-    grid.add_column(ratio=1)
-    grid.add_column(ratio=1)
+    panel_title = f"Matrice d’Eisenhower{' ([red]Dur[/red] ↓)'if sort_by_duration else ''}{' [grey](-blocked)[/grey]' if not show_blocked else ''}"
 
-    grid.add_row(
-        ensure_table_or_placeholder(quadrants["IU"], "🔥 [underline]IMPORTANT & URGENT[/underline]", "bold green"),
-        ensure_table_or_placeholder(quadrants["INU"], "📅 [underline]IMPORTANT & NON URGENT[/underline]", "dark_orange")
-    )
+    term_width = console.width or 120
 
-    grid.add_row(
-        ensure_table_or_placeholder(quadrants["NIU"], "🎯 [underline]NON IMPORTANT & URGENT[/underline]", "bold blue"),
-        ensure_table_or_placeholder(quadrants["NINU"], "💤 [underline]NON IMPORTANT & NON URGENT[/underline]", "white")
-    )
+    if term_width < 120:
+        # Affichage vertical : un quadrant par ligne, dans l’ordre NINU → NIU → INU → IU
+        grid = Table(expand=True, show_header=False, show_lines=True, box=box.MINIMAL, padding=(0,0))
+        grid.add_column(ratio=1)
 
-    console.print(Panel(grid, title=f"Matrice d’Eisenhower{' ([red]Dur[/red] ↓)'if sort_by_duration else ''}{'[grey](-blocked)[/grey]' if not show_blocked else ''}", padding=(0, 0)))
+        for key, title, color in [
+            ("NINU", "💤 [underline]NON IMPORTANT & NON URGENT[/underline]", "white"),
+            ("NIU",  "🎯 [underline]NON IMPORTANT & URGENT[/underline]",     "bold blue"),
+            ("INU",  "📅 [underline]IMPORTANT & NON URGENT[/underline]",     "dark_orange"),
+            ("IU",   "🔥 [underline]IMPORTANT & URGENT[/underline]",         "bold green"),
+        ]:
+            grid.add_row(ensure_table_or_placeholder(quadrants[key], title, color))
+    else:
+        # Affichage matriciel classique 2×2
+        grid = Table(expand=True, show_header=False, show_lines=True, box=box.MINIMAL, padding=(0,0))
+        grid.add_column(ratio=1)
+        grid.add_column(ratio=1)
+
+        grid.add_row(
+            ensure_table_or_placeholder(quadrants["IU"],   "🔥 [underline]IMPORTANT & URGENT[/underline]",         "bold green"),
+            ensure_table_or_placeholder(quadrants["INU"],  "📅 [underline]IMPORTANT & NON URGENT[/underline]",     "dark_orange")
+        )
+        grid.add_row(
+            ensure_table_or_placeholder(quadrants["NIU"],  "🎯 [underline]NON IMPORTANT & URGENT[/underline]",     "bold blue"),
+            ensure_table_or_placeholder(quadrants["NINU"], "💤 [underline]NON IMPORTANT & NON URGENT[/underline]", "white")
+        )
+
+    console.print(Panel(grid, title=panel_title, padding=(0, 0)))
 
 if __name__ == "__main__":
     #user_filter = sys.argv[1:]
