@@ -13,7 +13,7 @@
 set -euo pipefail
 
 # --- Config ------------------------------------------------------------------
-EXPORT_DIR="${TWS_DIR:-$HOME/.tws_exports}"
+EXPORT_DIR="${TWS_DIR:-$HOME/.tw_exports}"
 VERSION="1.0.0"
 
 # --- Couleurs ----------------------------------------------------------------
@@ -65,9 +65,9 @@ do_export() {
 
   # Nom du fichier : single date ou range
   if [ "$date_from" = "$date_to" ]; then
-    filename="$EXPORT_DIR/${date_from}.tws"
+    filename="$EXPORT_DIR/${date_from}_${TASKW_PC_TAG}.tws"
   else
-    filename="$EXPORT_DIR/${date_from}_${date_to}.tws"
+    filename="$EXPORT_DIR/${date_from}_${date_to}_${TASKW_PC_TAG}.tws"
   fi
 
   mkdir -p "$EXPORT_DIR"
@@ -227,9 +227,9 @@ do_push() {
   [ -f "$file" ] || die "Fichier introuvable : $file"
 
   info "Envoi de $(basename "$file") vers $target..."
-  scp "$file" "${target}:~/.tws_exports/" && \
+  scp "$file" "${target}:~/.tw_exports/" && \
     success "Envoyé ! Sur l'autre PC, lancez :" && \
-    echo -e "  ${BOLD}tws --import ~/.tws_exports/$(basename "$file")${RESET}"
+    echo -e "  ${BOLD}tws --import ~/.tw_exports/$(basename "$file")${RESET}"
 }
 
 # --- Usage -------------------------------------------------------------------
@@ -254,15 +254,15 @@ usage() {
   echo "      Liste tous les exports disponibles"
   echo
   echo -e "${BOLD}Variables d'environnement :${RESET}"
-  echo "  TWS_DIR   Dossier de stockage des exports (défaut : ~/.tws_exports)"
+  echo "  TWS_DIR   Dossier de stockage des exports (défaut : ~/.tw_exports)"
   echo
   echo -e "${BOLD}Exemples :${RESET}"
   echo "  tws --date today"
   echo "  tws --date 2026-03-08"
   echo "  tws --range 2026-03-01 2026-03-07"
-  echo "  tws --import ~/.tws_exports/2026-03-10.tws"
+  echo "  tws --import ~/.tw_exports/2026-03-10.tws"
   echo "  tws --push alice@autre-pc.local"
-  echo "  tws --push alice@autre-pc.local ~/.tws_exports/2026-03-10.tws"
+  echo "  tws --push alice@autre-pc.local ~/.tw_exports/2026-03-10.tws"
   echo
 }
 
