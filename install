@@ -3,13 +3,12 @@
 ## Les symlinks `ln -sf <sourcer> <link>`
 - pour config-nautical.toml --> dans ~
 - pour taskrc --> dans ~
-- pour taskw --> dans .bin
 - pour start.sh --> dans ~
 
 ## Les changements dans .bashrc :
 
 ```
-export PATH="$HOME/tasking/scripts:$HOME/.bin:$PATH"
+export PATH="$HOME/tasking/scripts:$PATH"
 source "$HOME/tasking/shell/aliases"
 source "$HOME/tasking/shell/task_functions.sh"
 ```
