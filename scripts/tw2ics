@@ -85,7 +85,9 @@ def make_ics(entries, category):
         description = ""
         summary = []
         for tag in tags:
-            if tag.startswith("-TW-"):
+            if tag.startswith("--"):
+                event.add("categories",tag[2:])
+            elif tag.startswith("-TW-"):
                 description = tag
             else:
                 summary.append(tag)
