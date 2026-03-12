@@ -111,7 +111,7 @@ turg() {
 
     # Créer la tâche urgence
     local new_id
-    new_id=$(task add "${1:-interruption}" +╏ pri:M due:now | grep -oP '(?<=Created task )[0-9]+')
+    new_id=$(task add "${1:-interruption}" +intb pri:M due:now | grep -oP '(?<=Created task )[0-9]+')
 
 
     # La démarrer

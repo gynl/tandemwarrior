@@ -352,6 +352,7 @@ def build_table(tasks, title, color, sort_by_duration=False):
                 "pognon": "💰 ",
                 "tyf" : "🤍",
                 "dead": "[bright_black]🕱[/bright_black]",
+                "intb": "╏",
                 }
         icon_tags = [tag for tag in tags if re.search(r"[^\w]|𒍝|𝌠", tag)]
         if (anchor and anchor != "") or (cp and cp != ""):
