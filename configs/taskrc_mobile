@@ -1,0 +1,140 @@
+# [Created by task 2.5.3 4/2/2025 11:18:24]
+# Taskwarrior program configuration file.
+# For more documentation, see http://taskwarrior.org or try 'man task', 'man task-color',
+# 'man task-sync' or 'man taskrc'
+
+# Here is an example of entries that use the default, override and blank values
+#   variable=foo   -- By specifying a value, this overrides the default
+#   variable=      -- By specifying no value, this means no default
+#   #variable=foo  -- By commenting out the line, or deleting it, this uses the default
+
+# Use the command 'task show' to see all defaults and overrides
+
+# Files
+data.location=~/.task
+
+# Color theme (uncomment one to use)
+#include /home/gnl/taskwarrior/doc/rc/light-16.theme
+#include /home/gnl/taskwarrior/doc/rc/light-256.theme
+#include /home/gnl/taskwarrior/doc/rc/dark-16.theme
+#include $HOME/taskwarrior/doc/rc/dark-256.theme
+#include /home/gnl/taskwarrior/doc/rc/dark-red-256.theme
+#include /home/gnl/taskwarrior/doc/rc/bubblegum-256.theme
+#include /home/gnl/taskwarrior/doc/rc/dark-green-256.theme
+#include /home/gnl/taskwarrior/doc/rc/dark-blue-256.theme
+#include /home/gnl/taskwarrior/doc/rc/dark-violets-256.theme
+#include /home/gnl/taskwarrior/doc/rc/dark-yellow-green.theme
+#include /home/gnl/taskwarrior/doc/rc/dark-gray-256.theme
+#include /home/gnl/taskwarrior/doc/rc/dark-gray-blue-256.theme
+#include /home/gnl/taskwarrior/doc/rc/solarized-dark-256.theme
+#include /home/gnl/taskwarrior/doc/rc/solarized-light-256.theme
+#include /home/gnl/taskwarrior/doc/rc/no-color.theme
+
+timewarrior=1
+include ~/.taskrc_credentials
+news.version=3.4.1
+uda.duration.type=duration
+uda.duration.label=duration
+uda.duration.default=PT5M
+context.pro.read=+p
+context.pro.write=+p
+context.home.read=+h
+context.home.write=+h
+report.next.columns=id,start.age,entry.age,depends,priority,project,tags,cp,anchor,rappel,scheduled.relative,due.relative,until.remaining,description,sum,duration,urgency
+report.next.labels=ID,Active,Age,Deps,P,Project,Tag,cp,anchor,R,S,Due,Until,Description,Sum,Dur,Urg
+urgency.tags.coefficient=0
+urgency.user.tag.pognon.coefficient=3
+weekstart=monday
+urgency.uda.priority.M.coefficient=1
+urgency.uda.priority.L.coefficient=-3
+uda.priority.values=H,M,-,L,h,m,l
+uda.motivation.type=string
+uda.motivation.label=motivation
+uda.motivation.values=-2,-1,0,1,2
+uda.motivation.default=0
+color.overdue=rgb504
+search.case.sensitive=0
+report.list.columns=id,start.age,entry.age,depends.indicator,priority,project,tags,cp,anchor,scheduled.relative,due.relative,until.remaining,description.count,sum,duration,urgency
+report.list.labels=ID,Active,Age,D,P,Project,Tags,cp,Anchor,Sch,Due,Until,Description,Sum,Dur,Urg
+report.dateviews.columns=id,due.formatted,due.iso,due.age,due.remaining,due.countdown,due.relative
+report.dateviews.labels=ID,formated,ISO,Age,Remaining,Countdown,Relative
+report.dateviews.description=See how due date can be displayed
+context.test.read=+t
+context.test.write=+t
+color.blocking=underline
+report.timesheet.context=1
+uda.sum.type=string
+uda.sum.label=Sum
+urgency.blocking.coefficient=3
+urgency.due.coefficient=24
+urgency.scheduled.coefficient=18
+color.blocked=black on color8
+color.calendar.scheduled=rgb013 on color15
+urgency.user.tag.🗣.coefficient=3
+report._reviewd.filter=(reviewed.none: or reviewed.before:now-15days) and +PENDING -CHILD -BLOCKED
+uda.rappel.label=Rappel
+uda.rappel.type=date
+report.rappel.context=1
+report.rappel.filter=status:pending or status:waiting limit:page
+report.rappel.columns=id,status.short,priority,rappel,scheduled.relative,due.relative,urgency,description
+report.rappel.sort=rappel+,urgency-
+dateformat.report=Y-M-D H:N
+report.all.columns=id,status.short,uuid.short,start.active,entry.age,end,depends.indicator,priority,project.parent,tags.count,cp,anchor,wait.remaining,scheduled.remaining,due,until.remaining,description
+urgency.user.tag.╏.coefficient=3
+urgency.user.tag.ujpê.coefficient=-50
+urgency.user.tag.⇻.coefficient=-10
+urgency.user.tag.r1.coefficient=5
+urgency.user.tag.r2.coefficient=10
+urgency.user.tag.rx.coefficient=20
+urgency.annotations.coefficient=0
+#
+#░█▀█░█▀█░█░█░▀█▀░▀█▀░█▀▀░█▀█░█░░
+#░█░█░█▀█░█░█░░█░░░█░░█░░░█▀█░█░░
+#░▀░▀░▀░▀░▀▀▀░░▀░░▀▀▀░▀▀▀░▀░▀░▀▀▀
+## Classic Chain Recurrence
+uda.cp.type=duration
+uda.cp.label=Chain Period
+uda.chain.type=string
+uda.chain.label=Chain Status
+uda.chain.values=on,off
+uda.chain.default=off
+
+## Advanced Anchor Recurrence
+uda.anchor.type=string
+uda.anchor.label=Anchor
+uda.anchor_mode.type=string
+uda.anchor_mode.values=flex,all,skip
+uda.anchor_mode.default=skip
+uda.anchor_mode.label=Anchor Mode
+
+## Limits
+uda.chainMax.type=numeric
+uda.chainMax.label=Chain Max
+uda.chainUntil.type=date
+uda.chainUntil.label=Chain Until
+
+## Lineage
+uda.prevLink.type=string # in Taskwarrior 3.4.2+ you can change this to type=UUID
+uda.prevLink.label=Previous Link
+uda.nextLink.type=string # in Taskwarrior 3.4.2+ you can change this to type=UUID
+uda.nextLink.label=Next Link
+uda.link.type=numeric
+uda.link.label=Link Number
+uda.chainID.type=string
+uda.chainID.label=ChainID
+#
+hooks=1
+report.waiting.columns=id,start.active,entry.age,depends.indicator,priority,project,tags,cp,anchor,wait,wait.remaining,scheduled,due,until,description
+report.waiting.labels=ID,A,Age,D,P,Project,Tags,cp,anchor,Wait,Remaining,Sched,Due,Until,Description
+report.all.labels=ID,St,UUID,A,Age,Done,D,P,Project,Tags,cp,anchor,Wait,Sch,Due,Until,Description
+report.long.columns=id,start.active,entry,modified.age,depends,priority,project,tags,cp,anchor,wait.remaining,scheduled,due,until,description
+report.long.labels=ID,A,Created,Mod,Deps,P,Project,Tags,cp,Anchor,Wait,Sched,Due,Until,Description
+context.sam.read=+sam
+context.sam.write=+sam
+uda.ref.type=string
+uda.ref.label=Référence
+urgency.uda.motivation.-2.coefficient=5
+urgency.uda.motivation.-1.coefficient=3
+urgency.uda.motivation.1.coefficient=-2
+urgency.uda.motivation.2.coefficient=-4
+context=pro
