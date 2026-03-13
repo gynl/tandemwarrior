@@ -130,6 +130,7 @@ def build_table():
 
     current_tag1 = None
     current_tag2 = None
+    currett_tag3 = None
     current_uuid = None
     current_task = None
     duration = None
@@ -183,12 +184,12 @@ def build_table():
             f"[bold white]{current_task.get('description','')}[/bold white] "
             f"([green]{h:02d}:{m:02d}:{s:02d}[/green])"
         )
-    elif current_tag1:
+    elif current_tag1 :
         h, m, s = parse_duration(get_timewarrior_duration())
         table.add_row(
             f"[bold blue]timew[/bold blue]",
             "[bold blue]▶▶▶ [/bold blue]",
-            f"[bold white]{current_tag1}[/bold white] "
+            f"[bold white]{current_tag3 or current_tag1}[/bold white] "
             f"([green]{h:02d}:{m:02d}:{s:02d}[/green])"
         )
 
