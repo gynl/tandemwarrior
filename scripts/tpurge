@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# tpurge — Supprime puis purge une ou plusieurs tâches Taskwarrior.
+#
+# Usage : tpurge <id|uuid>[,<id|uuid>,...]
+#
+# Exemple : tpurge 24,28,b86772e0
+#
+# Ordre des opérations :
+#   1. Résoudre les identifiants en UUIDs + statut (y compris tâches déjà supprimées)
+#   2. task delete uniquement pour les tâches non encore supprimées
+#   3. task <uuid> purge pour chaque tâche (avec "yes" automatique)
+
+set -euo pipefail
+
+if [[ $# -eq 0 ]]; then
+    echo "Usage : tpurge <id|uuid>[,<id|uuid>,...]" >&2
+    exit 1
+fi
+
+# Découpe la liste séparée par des virgules
+IFS=',' read -ra IDENTIFIERS <<< "$1"
+
+# Résout un identifiant (ID ou UUID) en "uuid:statut"
+# Cherche dans pending, puis deleted, puis completed
+resolve_task() {
+    local ident="$1"
+    local out uuid status
+
+    for extra_filter in "" "status:deleted" "status:completed"; do
+        if [[ -n "$extra_filter" ]]; then
+            out=$(task rc.gc=off "$extra_filter" "$ident" export 2>/dev/null || true)
+        else
+            out=$(task "$ident" export 2>/dev/null || true)
+        fi
+
+        if [[ -n "$out" && "$out" != "[]" ]]; then
+            uuid=$(echo "$out"   | python3 -c "import json,sys; d=json.load(sys.stdin); print(d[0]['uuid'])")
+            status=$(echo "$out" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d[0]['status'])")
+            echo "$uuid $status"
+            return 0
+        fi
+    done
+
+    echo " notfound"
+    return 1
+}
+
+# --- Étape 1 : résolution ---
+declare -a UUIDS=()
+declare -a TO_DELETE=()
+
+echo "==> Résolution des identifiants..."
+for id in "${IDENTIFIERS[@]}"; do
+    result=$(resolve_task "$id")
+    uuid=$(echo "$result" | awk '{print $1}')
+    status=$(echo "$result" | awk '{print $2}')
+
+    if [[ "$uuid" == "" || "$status" == "notfound" ]]; then
+        echo "Erreur : impossible de trouver la tâche '$id'." >&2
+        exit 1
+    fi
+
+    echo "    $id → uuid=$uuid  statut=$status"
+    UUIDS+=("$uuid")
+
+    if [[ "$status" != "deleted" ]]; then
+        TO_DELETE+=("$id")
+    fi
+done
+echo ""
+
+# --- Étape 2 : delete (uniquement les tâches non encore supprimées) ---
+if [[ ${#TO_DELETE[@]} -gt 0 ]]; then
+    joined=$(IFS=,; echo "${TO_DELETE[*]}")
+    echo "==> Suppression : task $joined delete"
+    task "$joined" delete
+    echo ""
+else
+    echo "==> Toutes les tâches sont déjà supprimées, passage direct à la purge."
+    echo ""
+fi
+
+# --- Étape 3 : purge UUID par UUID ---
+for uuid in "${UUIDS[@]}"; do
+    echo "==> Purge : task $uuid purge"
+    yes | task "$uuid" purge || true
+done
+
+echo ""
+echo "==> Terminé."
