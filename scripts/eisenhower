@@ -297,7 +297,7 @@ def duration_to_minutes(iso):
 
 def duration_symbol(iso):
     if not iso:
-        return Text("-",style="dim")
+        return Text("ø",style="dim red")
 
     try:
         total_minutes = duration_to_minutes(iso)
@@ -306,8 +306,8 @@ def duration_symbol(iso):
         symbols = ["◉"] * full
         if total_minutes > 301:
             return Text(iso[2:],style="dim")
-        elif total_minutes < 5:
-            return Text("", style="dim")
+        elif total_minutes <= 5:
+            return Text("·", style="dim")
         if remainder > 0 :
             if remainder <= 20:
                 symbols.append("◔")
