@@ -59,11 +59,21 @@ source "$HOME/tasking/shell/task_functions.sh"
 
 ### 4. Variable d'environnement (optionnel)
 
-`TASKW_PC_TAG` est utilisé par `taskw` et `task_functions.sh` pour taguer les sessions Timewarrior avec un identifiant machine. Définissez-la si vous synchronisez Timewarrior entre plusieurs postes :
+`TASKW_PC_TAG` est utilisé par les exports pour identifier la source.
 
 ```bash
 export TASKW_PC_TAG="desktop"   # ou "laptop", etc.
 ```
+### 5. Synchronisation Timewarrior multi-postes (optionnel)
+`taskw` supporte un usage multi-machines: démarrer une tâche sur le PC, l’arrêter depuis un smartphone (Termux), &c.
+
+Chaque session Timewarrior est taguée avec:
+- `--<context>` — Contexte Taskwarrior actif au démarrage (`--home`, `--pro`, &c.); absent si aucun contexte n’est actif
+- `-TW-` — Identifiant court de la tâche Taskwarrior (8 premiers caractères de l’UUID)
+- Description Taskwarrior
+
+Synchronisez `~/.timewarrior` entre vos postes via service cloud, Syncthings ou équivalent. Sur mobile, FolderSync convient. Le dossier est leger, un intervalle de 5 minutes est suffisant dans la plupart des cas.
+
 
 ---
 
