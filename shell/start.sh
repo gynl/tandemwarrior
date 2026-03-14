@@ -7,5 +7,8 @@ tmux new-session -s tasking \; \
   select-pane -t 2 \; \
   send-keys "taskfollow" C-m \; \
   split-window -v -l 6 \; \
+  select-pane -t 3 \; \
+  run-shell "sleep 0.2" \; \
+  clock-mode \; \
   select-pane -t 1
 
