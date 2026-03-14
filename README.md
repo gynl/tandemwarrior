@@ -21,7 +21,7 @@ Configuration personnelle et outils pour [Taskwarrior](https://taskwarrior.org/)
 ## Installation
 
 ```bash
-git clone https://github.com/<votre-pseudo>/tasking.git ~/tasking
+git clone https://github.com/gynl/tasking.git ~/tasking
 ```
 
 ### 1. Symlinks de configuration
