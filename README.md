@@ -41,11 +41,10 @@ Créer des liens symboliques ou copiez les hooks dans le répertoire de hooks de
 
 ```bash
 chmod +x ~/.task/hooks/*.py
-ln -sf ~/tasking/hooks/on-addORmodify.normalize-priority.py ~/.task/hooks/on-add.normalize-priority.py
-ln -sf ~/tasking/hooks/on-addORmodify.normalize-priority.py ~/.task/hooks/on-modify.normalize-priority.py
-ln -sf ~/tasking/hooks/on-addOrModify.est-to-duration.py ~/.task/hooks/on-add.est-to-duration.py
-ln -sf ~/tasking/hooks/on-addOrModify.est-to-duration.py ~/.task/hooks/on-modify.est-to-duration.py
-
+for event in on-add on-modify; do
+  ln -sf ~/tasking/hooks/on-addORmodify.normalize-priority.py ~/.task/hooks/${event}.normalize-priority.py
+  ln -sf ~/tasking/hooks/on-addOrModify.est-to-duration.py    ~/.task/hooks/${event}.est-to-duration.py
+done
 ```
 
 ### 3. PATH et sources shell
