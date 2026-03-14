@@ -40,8 +40,12 @@ ln -sf ~/tasking/shell/start.sh ~/start.sh
 Créer des liens symboliques ou copiez les hooks dans le répertoire de hooks de Taskwarrior (`~/.task/hooks/`) et rendez-les exécutables :
 
 ```bash
-cp ~/tasking/hooks/*.py ~/.task/hooks/
 chmod +x ~/.task/hooks/*.py
+ln -sf ~/tasking/hooks/on-addORmodify.normalize-priority.py ~/.task/hooks/on-add.normalize-priority.py
+ln -sf ~/tasking/hooks/on-addORmodify.normalize-priority.py ~/.task/hooks/on-modify.normalize-priority.py
+ln -sf ~/tasking/hooks/on-addOrModify.est-to-duration.py ~/.task/hooks/on-add.est-to-duration.py
+ln -sf ~/tasking/hooks/on-addOrModify.est-to-duration.py ~/.task/hooks/on-modify.est-to-duration.py
+
 ```
 
 ### 3. PATH et sources shell
@@ -73,9 +77,8 @@ tasking/
 │   ├── taskrc_mobile       # Variante mobile (allégée)
 │   └── config-nautical.toml
 ├── hooks/
-│   ├── on-add-normalize-priority.py     # Normalise la casse de la priorité à l'ajout
-│   ├── on-modify-normalize-priority.py  # Normalise la casse de la priorité à la modification
-│   └── on-modify.est-to-duration.py     # Convertit l'UDA `est` (×15 min) en `duration` ISO 8601
+│   ├── on-addORmodify-normalize-priority.py  # Normalise la casse de la priorité
+│   └── on-addORmodify.est-to-duration.py     # Convertit l'UDA `est` (×15 min) en `duration` ISO 8601
 ├── scripts/
 │   ├── eisenhower      # Affichage matriciel des tâches (priorité × urgence)
 │   ├── taskctrl        # Vérification interactive de la qualité des tâches (priorité, échéance, &c.)
