@@ -104,7 +104,10 @@ turg() {
     # Récupérer l’ID de la tâche active
     local current_id
     current_id=$(task +ACTIVE _ids)
-
+    local ctx
+    ctx=$(task _get rc.context)
+    local ctx_tag
+    [[ -n "$ctx" && "$ctx" != "none" ]] && ctx_tag="--${ctx}"
     # Stopper la tâche actuelle
     # task "$current_id" stop >/dev/null ## Je préfère continuer à voir qu’elle est démarrée dans taskwarrior
     timew stop >/dev/null
@@ -120,7 +123,7 @@ turg() {
     local uuid
     uuid=$(task "$new_id" _uuid | cut -d - -f1)
 
-    timew start "--${TASKW_PC_TAG}" "-TW-$uuid" >/dev/null
+    timew start ${ctx_tag:+"$ctx_tag"} "-TW-$uuid" >/dev/null
 
     echo "🚨 Nouvelle tâche urgence créée : ID $new_id"
     echo "Timewarrior tag -TW-$uuid"

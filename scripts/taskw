@@ -17,11 +17,26 @@ tw_tag() {
     echo "-TW-${uuid:0:8}"  # on prend seulement les 8 premiers caractères de l'UUID
 }
 
+ctxt_tag() {
+    local tag
+    tag=$(task _get rc.context)
+    [[ -n "$tag" && "$tag" != "none" ]] && echo "--${tag}"
+}
+
+active_timew_ctxt_tag() {
+    local tag
+    tag=$(timew get dom.active.tag.1)
+    [[ "$tag" == --* ]] && echo "$tag"
+}
+
+
+
 # Tâche à démarrer ?
 if [[ "$2" == "start" && -n "$1" ]]; then
     desc=$(task _get "$1.description")
     tag=$(tw_tag "$1")
-    timew start "$tag" "--${TASKW_PC_TAG}" "$desc"
+    ctxttag=$(ctxt_tag)
+    timew start "$tag" "$ctxttag" "$desc"
     task "$1" start
     refresh_tmux
     exit 0
@@ -31,7 +46,8 @@ fi
 if [[ "$2" == "stop" && -n "$1" ]]; then
     desc=$(task _get "$1.description")
     tag=$(tw_tag "$1")
-    timew stop "$tag" "--${TASKW_PC_TAG}" "$desc"
+    ctxt_tag=$(active_timew_ctxt_tag)
+    timew stop "$tag" "$ctxt_tag" "$desc"
     task "$1" stop
     refresh_tmux
     exit 0
@@ -41,7 +57,8 @@ fi
 if [[ "$2" == "done" && -n "$1" ]]; then
     desc=$(task _get "$1.description")
     tag=$(tw_tag "$1")
-    timew stop "$tag" "--${TASKW_PC_TAG}" "$desc"
+    ctxt_tag=$(active_timew_ctxt_tag)
+    timew stop "$tag" "$ctxt_tag" "$desc"
     task "$1" done
     refresh_tmux
     exit 0
