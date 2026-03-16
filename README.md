@@ -96,7 +96,6 @@ tasking/
 │   ├── tpurge          # Suppression + purge de tâches en une commande
 │   ├── tw2graph        # Export Timewarrior → graphique (gnuplot/terminal)
 │   ├── tw2ics          # Export Timewarrior → fichier .ics (calendrier)
-│   └── tws             # Export/import de sessions Timewarrior (.tws)
 ├── shell/
 │   ├── aliases         # Alias Taskwarrior/Timewarrior
 │   ├── task_functions.sh  # Fonctions shell (tt, twait, tbef, turg, tren…)
@@ -117,7 +116,6 @@ tasking/
 | `tpurge <id>`      | Supprimer et purger une tâche définitivement |
 | `turg <desc>`      | Créer une tâche urgente et la démarrer immédiatement |
 | `tren <id> <desc>` | Renomme une tâche dans taskwarrior et timewarrior |
-| `tws --date today` | Exporter la session Timewarrior du jour |
 | `tw2ics --date YYYY-MM-DD` | Générer un `.ics` depuis Timewarrior |
 | `start.sh`         | Ouvrir la session tmux de travail |
 
