@@ -125,8 +125,9 @@ def main():
         data = adjust_entries(data)
 
     ics_bytes = make_ics(data,args.category)
+    tag_suffix = ("+" + "+".join(args.tags)) if args.tags else ""
     filename = os.path.join(os.path.expanduser('~'),'.tw_exports',
-                            f"{args.title if args.title else date_str}_{os.getenv('TASKW_PC_TAG')}.ics")
+                            f"{args.title if args.title else date_str}_{os.getenv('TASKW_PC_TAG')}{tag_suffix}.ics")
     with open(filename, "wb") as f:
         f.write(ics_bytes)
     print(f"Exporté vers {filename}")
