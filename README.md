@@ -7,7 +7,7 @@ Configuration personnelle et outils pour [Taskwarrior](https://taskwarrior.org/)
 ## Prérequis
 
 - **[Taskwarrior](https://taskwarrior.org/)** ≥ 3.x  
-- **[Timewarrior](https://timewarrior.net/)** ≥ 1.x  
+- **[Timewarrior](https://timewarrior.net/)** ≥ 1.9
 - **Python 3** avec les dépendances suivantes :
   ```
   pip install rich isodate python-dateutil icalendar

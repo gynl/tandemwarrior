@@ -25,7 +25,7 @@ ctxt_tag() {
 
 active_timew_ctxt_tag() {
     local tag
-    tag=$(timew get dom.active.tag.1)
+    tag=$(timew get dom.active.tags.1)
     [[ "$tag" == --* ]] && echo "$tag"
 }
 

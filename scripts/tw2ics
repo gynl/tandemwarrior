@@ -99,6 +99,13 @@ def make_ics(entries, category):
         cal.add_component(event)
     return cal.to_ical()
 
+def filter_by_tags(entries, tags):
+    """Garde uniquement les entrées contenant au moins un des tags spécifiés."""
+    if not tags:
+        return entries
+    normalized = [f"--{t}" for t in tags]
+    return [e for e in entries if any(t in e.get("tags", []) for t in normalized)]
+
 def main():
     parser = argparse.ArgumentParser(description="Exporter Timewarrior en .ics pour une date spécifique")
     parser.add_argument("--date", default="today", help="Date au format YYYY-MM-DD")
@@ -106,9 +113,12 @@ def main():
     parser.add_argument("--adjust", "-a",  action="store_false" )
     parser.add_argument("--title", "-t")
     parser.add_argument("--category", "-c", default="did")
+    parser.add_argument("--tags", action="append", default=[], metavar="TAG",
+                        help="Filtre inclusif (OR), répétable : --tags pro --tags test")
     args = parser.parse_args()
     date_str = args.date
     data = run_timewarrior(date_str)
+    data = filter_by_tags(data, args.tags)
     if args.pomodoro:
         data = [extend_pomodoro(e) for e in data]
     if args.adjust:

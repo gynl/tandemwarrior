@@ -46,9 +46,9 @@ def get_timewarrior_tags():
     tag2 = "-TW-<UUID>" (celui qui nous intéresse)
     tag3 = description (parfois vide)
     """
-    tag1 = timew_get(["timew", "get", "dom.active.tag.1"])
-    tag2 = timew_get(["timew", "get", "dom.active.tag.2"])
-    tag3 = timew_get(["timew", "get", "dom.active.tag.3"])
+    tag1 = timew_get(["timew", "get", "dom.active.tags.1"])
+    tag2 = timew_get(["timew", "get", "dom.active.tags.2"])
+    tag3 = timew_get(["timew", "get", "dom.active.tags.3"])
     return tag1, tag2, tag3
 
 
