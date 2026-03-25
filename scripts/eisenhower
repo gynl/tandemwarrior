@@ -87,9 +87,19 @@ def is_blocking(task, all_tasks):
 
 
 
-def format_relative_date(date_str,insert=None):
+def format_relative_date(date_str,insert=None,low=False):
     if not date_str:
         return ""
+
+    #Table de couleurs "ternies"
+    LOW_COLOR_MAP = {
+            "magenta1": "magenta3",
+            "bright_red": "red3",
+            "red": "brown",
+            "dark_orange3": "dark_orange",
+            "grey70" : "grey50",
+            "grey82" : "grey62"
+            }
     try:
         date = dtparser.parse(date_str)
         if date.tzinfo is not None:
@@ -113,6 +123,8 @@ def format_relative_date(date_str,insert=None):
         else:
             color = "grey82"
 
+        if low:
+            color= LOW_COLOR_MAP.get(color,color)
         seconds = int((delta.total_seconds()))
 
         if seconds > 3500000 :
@@ -382,7 +394,7 @@ def build_table(tasks, title, color, sort_by_duration=False):
 
         # Labels
         due_label = format_relative_date(due or None)
-        sch_label = format_relative_date(sch or None)
+        sch_label = format_relative_date(sch or None,low=True)
         rap_label = format_relative_date(rap or None, insert='🕭')
         pri_symbol = {"H": "↑", "M": " ", "L": "↓"}.get(pri, " ")
 
