@@ -1,60 +1,119 @@
 #!/usr/bin/env python3
+"""
+tw2ics — Exporte les entrées Timewarrior d'une journée vers un fichier .ics.
+
+Options notables :
+  --pomodoro / -p          Ajoute un bonus de temps à chaque entrée (style Pomodoro).
+  --adjust   / -a          Recale les entrées bout à bout.
+  --pause HH:MMPTxxM       (avec --adjust) Insère une pause méridienne.
+                           Format : heure de déclenchement locale + durée ISO 8601.
+                           Exemple : --pause 12:00PT45M
+                           La pause est insérée après la première tâche qui se termine
+                           à partir de l'heure de déclenchement.
+  --tags TAG               Filtre inclusif (OR), répétable.
+"""
+
 import argparse
-import subprocess
-import os
 import json
-from datetime import datetime, timedelta
-from icalendar import Calendar, Event
+import os
+import re
+import subprocess
 import sys
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
-PAUSE_START = (12, 0)  # 12:00
-PAUSE_DURATION = timedelta(minutes=45)
+from icalendar import Calendar, Event
 
-def run_timewarrior(date_str):
-    cmd = ["timew", "export", date_str]
+# Fuseau local (pour interpréter l'heure de déclenchement de la pause)
+LOCAL_TZ = ZoneInfo("Europe/Brussels")
+
+# Préfixes de tags avec signification particulière
+TAG_PREFIX_CATEGORY = "--"    # ex. --pro  → catégorie ICS
+TAG_PREFIX_DESC     = "-TW-"  # ex. -TW-…  → description ICS
+
+
+# ---------------------------------------------------------------------------
+# Parsing
+# ---------------------------------------------------------------------------
+
+def parse_tw_time(s: str) -> datetime:
+    """Convertit une date Timewarrior (ISO 8601 / suffixe Z) en datetime UTC-aware."""
+    return datetime.fromisoformat(s.replace("Z", "+00:00"))
+
+
+def parse_pause(spec: str) -> tuple[int, int, timedelta]:
+    """
+    Parse une spécification de pause au format ``HH:MMPTxxM``.
+
+    Retourne (heure, minute, durée) où heure/minute sont en heure locale
+    et durée est un timedelta.
+
+    Exemples acceptés : ``12:00PT45M``, ``13:30PT1H``, ``12:00PT1H30M``.
+    """
+    m = re.fullmatch(
+        r"(\d{1,2}):(\d{2})PT(?:(\d+)H)?(?:(\d+)M)?",
+        spec.strip(),
+    )
+    if not m:
+        raise argparse.ArgumentTypeError(
+            f"Format de pause invalide : {spec!r}. "
+            "Attendu : HH:MMPTxxM  ex. 12:00PT45M"
+        )
+    h, mn      = int(m.group(1)), int(m.group(2))
+    iso_h      = int(m.group(3) or 0)
+    iso_m      = int(m.group(4) or 0)
+    duration   = timedelta(hours=iso_h, minutes=iso_m)
+    if duration == timedelta(0):
+        raise argparse.ArgumentTypeError("La durée de pause ne peut pas être nulle.")
+    return h, mn, duration
+
+
+def pause_trigger_utc(ref_utc: datetime, trigger_h: int, trigger_m: int) -> datetime:
+    """
+    Retourne l'instant de déclenchement de la pause (en UTC) pour le jour
+    calendaire de *ref_utc* converti en heure locale.
+    """
+    ref_local = ref_utc.astimezone(LOCAL_TZ)
+    trigger_local = ref_local.replace(
+        hour=trigger_h, minute=trigger_m, second=0, microsecond=0,
+    )
+    return trigger_local.astimezone(timezone.utc)
+
+
+# ---------------------------------------------------------------------------
+# Étapes de traitement
+# ---------------------------------------------------------------------------
+
+def run_timewarrior(date_str: str) -> list[dict]:
+    """Appelle ``timew export <date>`` et renvoie la liste d'entrées JSON."""
     try:
-        result = subprocess.run(cmd, check=True, stdout=subprocess.PIPE, text=True)
+        result = subprocess.run(
+            ["timew", "export", date_str],
+            check=True, stdout=subprocess.PIPE, text=True,
+        )
     except subprocess.CalledProcessError as e:
-        print("Erreur lors de l'appel à timewarrior:", e, file=sys.stderr)
+        print(f"Erreur lors de l'appel à timewarrior : {e}", file=sys.stderr)
         sys.exit(1)
     return json.loads(result.stdout)
 
-def adjust_entries(entries):
-    adjusted = []
-    prev_end = None
-    for entry in entries:
-        new_entry = entry.copy()
-        if "end" in new_entry:
-            start = datetime.fromisoformat(new_entry["start"].replace("Z", "+00:00"))
-            end = datetime.fromisoformat(new_entry["end"].replace("Z", "+00:00"))
-            duration = end - start
 
-            if prev_end:
-                new_start = prev_end + timedelta(minutes=1)
-                # Pause fixe
-                pause_start_dt = new_start.replace(hour=PAUSE_START[0]-1, minute=PAUSE_START[1], second=0, microsecond=0)
-                pause_end_dt = pause_start_dt + PAUSE_DURATION
-                # ✅ Comparaison en naïf pour éviter TypeError
-                ns = new_start.replace(tzinfo=None)
-                ps = pause_start_dt.replace(tzinfo=None)
-                pe = pause_end_dt.replace(tzinfo=None)
-                if ns >= ps and ns < pe:
-                    new_start = pause_end_dt
-                new_end = new_start + duration
-                new_entry["start"] = new_start.isoformat()
-                new_entry["end"] = new_end.isoformat()
-            prev_end = datetime.fromisoformat(new_entry["end"].replace("Z", "+00:00"))
-        else:
-            prev_end = datetime.now()
-        adjusted.append(new_entry)
-    return adjusted
+def filter_by_tags(entries: list[dict], tags: list[str]) -> list[dict]:
+    """Garde uniquement les entrées contenant au moins un des tags spécifiés (filtre OR)."""
+    if not tags:
+        return entries
+    prefixed = {f"{TAG_PREFIX_CATEGORY}{t}" for t in tags}
+    return [e for e in entries if prefixed.intersection(e.get("tags", []))]
 
-def extend_pomodoro(entry):
+
+def extend_pomodoro(entry: dict) -> dict:
+    """Ajoute un bonus de temps Pomodoro à une entrée terminée."""
     if "end" not in entry:
         return entry
-    start = datetime.fromisoformat(entry["start"].replace("Z", "+00:00"))
-    end = datetime.fromisoformat(entry["end"].replace("Z", "+00:00"))
+    start   = parse_tw_time(entry["start"])
+    end     = parse_tw_time(entry["end"])
     minutes = int((end - start).total_seconds() // 60)
+
+    # +5 min dès la première minute, puis +5 min par tranche de 15 min
     bonus_map = [5, 5, 5, 15]
     bonus = 0
     if minutes > 0:
@@ -62,75 +121,174 @@ def extend_pomodoro(entry):
     for i in range(1, len(bonus_map)):
         if minutes >= (i + 1) * 15:
             bonus += bonus_map[i]
-    new_end = end + timedelta(minutes=bonus)
+
     new_entry = entry.copy()
-    new_entry["end"] = new_end.isoformat()
+    new_entry["end"] = (end + timedelta(minutes=bonus)).isoformat()
     return new_entry
 
-def make_ics(entries, category):
+
+def adjust_entries(
+    entries: list[dict],
+    pause: tuple[int, int, timedelta] | None = None,
+) -> list[dict]:
+    """
+    Recale les entrées bout à bout (séparateur de 1 min).
+
+    Si *pause* est fourni (trigger_h, trigger_m, duration), une pause est
+    insérée une seule fois : après la première tâche dont la fin est >= à
+    l'heure de déclenchement locale. La tâche suivante démarre alors
+    1 min après la fin de la pause.
+
+    Sans *pause*, le recalage est un simple enchaînement.
+    """
+    adjusted  = []
+    prev_end: datetime | None = None
+    pause_done = False
+
+    for entry in entries:
+        new_entry = entry.copy()
+
+        if "end" not in entry:
+            # Tâche en cours : on l'ancre telle quelle et on sort
+            prev_end = datetime.now(tz=timezone.utc)
+            adjusted.append(new_entry)
+            continue
+
+        start    = parse_tw_time(entry["start"])
+        end      = parse_tw_time(entry["end"])
+        duration = end - start
+
+        if prev_end is None:
+            # Première entrée : on l'ancre sur son heure réelle
+            prev_end = end
+            adjusted.append(new_entry)
+            continue
+
+        # Faut-il insérer la pause avant cette entrée ?
+        if pause and not pause_done:
+            trigger_h, trigger_m, pause_duration = pause
+            trigger = pause_trigger_utc(prev_end, trigger_h, trigger_m)
+            if prev_end >= trigger:
+                prev_end  = prev_end + pause_duration
+                pause_done = True
+
+        new_start = prev_end + timedelta(minutes=1)
+        new_end   = new_start + duration
+
+        new_entry["start"] = new_start.isoformat()
+        new_entry["end"]   = new_end.isoformat()
+        prev_end = new_end
+        adjusted.append(new_entry)
+
+    return adjusted
+
+
+def make_ics(entries: list[dict], category: str) -> bytes:
+    """Génère le calendrier ICS à partir de la liste d'entrées."""
     cal = Calendar()
-    cal.add("prodid", "-//Timewarrior Export Simplifié//tw2ics//")
+    cal.add("prodid", "-//Timewarrior Export//tw2ics//")
     cal.add("version", "2.0")
+
+    now = datetime.now(tz=timezone.utc)
 
     for entry in entries:
         event = Event()
-        start = datetime.fromisoformat(entry["start"].replace("Z", "+00:00"))
+        start = parse_tw_time(entry["start"])
+        end   = parse_tw_time(entry["end"]) if "end" in entry else now
+
         event.add("dtstart", start)
-        if "end" in entry:
-            end = datetime.fromisoformat(entry["end"].replace("Z", "+00:00"))
-            event.add("dtend", end)
-        else:
-            event.add("dtend", datetime.now())
-        tags = entry.get("tags", [])
-        description = ""
-        summary = []
-        for tag in tags:
-            if tag.startswith("--"):
-                event.add("categories",tag[2:])
-            elif tag.startswith("-TW-"):
-                description = tag
-            else:
-                summary.append(tag)
-        event.add("summary", ", ".join(summary)) if summary else "(sans titre)"
-        if description:
-            event.add("description",description)
+        event.add("dtend",   end)
+        event.add("class",   "PRIVATE")
         event.add("categories", category)
-        event.add("class", "PRIVATE")
+
+        tags          = entry.get("tags", [])
+        summary_parts = []
+        description   = ""
+
+        for tag in tags:
+            if tag.startswith(TAG_PREFIX_DESC):
+                description = tag
+            elif tag.startswith(TAG_PREFIX_CATEGORY):
+                event.add("categories", tag[len(TAG_PREFIX_CATEGORY):])
+            else:
+                summary_parts.append(tag)
+
+        event.add("summary", ", ".join(summary_parts) if summary_parts else "(sans titre)")
+        if description:
+            event.add("description", description)
+
         cal.add_component(event)
+
     return cal.to_ical()
 
-def filter_by_tags(entries, tags):
-    """Garde uniquement les entrées contenant au moins un des tags spécifiés."""
-    if not tags:
-        return entries
-    normalized = [f"--{t}" for t in tags]
-    return [e for e in entries if any(t in e.get("tags", []) for t in normalized)]
 
-def main():
-    parser = argparse.ArgumentParser(description="Exporter Timewarrior en .ics pour une date spécifique")
-    parser.add_argument("--date", default="today", help="Date au format YYYY-MM-DD")
-    parser.add_argument("--pomodoro", "-p",  action="store_false" )
-    parser.add_argument("--adjust", "-a",  action="store_false" )
-    parser.add_argument("--title", "-t")
-    parser.add_argument("--category", "-c", default="did")
-    parser.add_argument("--tags", action="append", default=[], metavar="TAG",
-                        help="Filtre inclusif (OR), répétable : --tags pro --tags test")
+# ---------------------------------------------------------------------------
+# Point d'entrée
+# ---------------------------------------------------------------------------
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Exporte les entrées Timewarrior d'une journée vers un fichier .ics.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument(
+        "--date", default="today",
+        help="Date au format YYYY-MM-DD (défaut : today)",
+    )
+    parser.add_argument(
+        "--pomodoro", "-p", action="store_true",
+        help="Ajoute un bonus Pomodoro à chaque entrée",
+    )
+    parser.add_argument(
+        "--adjust", "-a", action="store_true",
+        help="Recale les entrées bout à bout",
+    )
+    parser.add_argument(
+        "--pause", metavar="HH:MMPTxxM",
+        help=(
+            "Pause à insérer lors du recalage (requiert --adjust). "
+            "Format : heure de déclenchement locale + durée ISO 8601. "
+            "Ex. : 12:00PT45M"
+        ),
+    )
+    parser.add_argument("--title",    "-t", help="Nom de base du fichier de sortie")
+    parser.add_argument("--category", "-c", default="did", help="Catégorie ICS (défaut : did)")
+    parser.add_argument(
+        "--tags", action="append", default=[], metavar="TAG",
+        help="Filtre inclusif (OR), répétable : --tags pro --tags perso",
+    )
     args = parser.parse_args()
-    date_str = args.date
-    data = run_timewarrior(date_str)
+
+    # Validation croisée --pause / --adjust
+    pause_spec = None
+    if args.pause:
+        if not args.adjust:
+            parser.error("--pause requiert --adjust")
+        pause_spec = parse_pause(args.pause)
+
+    data = run_timewarrior(args.date)
     data = filter_by_tags(data, args.tags)
+
     if args.pomodoro:
         data = [extend_pomodoro(e) for e in data]
     if args.adjust:
-        data = adjust_entries(data)
+        data = adjust_entries(data, pause=pause_spec)
 
-    ics_bytes = make_ics(data,args.category)
+    ics_bytes = make_ics(data, args.category)
+
     tag_suffix = ("+" + "+".join(args.tags)) if args.tags else ""
-    filename = os.path.join(os.path.expanduser('~'),'.tw_exports',
-                            f"{args.title if args.title else date_str}_{os.getenv('TASKW_PC_TAG')}{tag_suffix}.ics")
+    base_name  = args.title if args.title else args.date
+    pc_tag     = os.getenv("TASKW_PC_TAG", "")
+    filename   = os.path.join(
+        os.path.expanduser("~"), ".tw_exports",
+        f"{base_name}_{pc_tag}{tag_suffix}.ics",
+    )
+
+    os.makedirs(os.path.dirname(filename), exist_ok=True)
     with open(filename, "wb") as f:
         f.write(ics_bytes)
     print(f"Exporté vers {filename}")
+
 
 if __name__ == "__main__":
     main()
