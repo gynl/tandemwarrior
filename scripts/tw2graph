@@ -154,7 +154,7 @@ def adjust_entries(entries: list[dict], pause: tuple | None = None) -> list[dict
     return adjusted
 
 # ---------------------------------------------------------------------------
-# Extraction du tag affiché
+# Extraction du tag affiché et de la clé de couleur
 # ---------------------------------------------------------------------------
 
 def display_tag(tags: list[str]) -> str:
@@ -163,6 +163,27 @@ def display_tag(tags: list[str]) -> str:
         if not t.startswith(TAG_PREFIX_CAT) and not t.startswith(TAG_PREFIX_DESC):
             return t
     return ""
+
+
+def color_key(tags: list[str]) -> str:
+    """
+    Retourne une clé stable pour la couleur d'un bloc.
+    Priorité : tag -TW-xxxx (identifiant de tâche) > tag libre > chaîne vide.
+    Ainsi deux morceaux de la même tâche auront toujours la même couleur.
+    """
+    for t in tags:
+        if t.startswith(TAG_PREFIX_DESC):
+            return t  # ex. "-TW-b2e53133"
+    return display_tag(tags)  # fallback sur le tag affiché
+
+
+def color_for_key(key: str, palette: list[str]) -> str:
+    """Dérive un index de couleur stable par hachage de la clé."""
+    import hashlib
+    if not key:
+        return palette[0]
+    h = int(hashlib.md5(key.encode()).hexdigest(), 16)
+    return palette[h % len(palette)]
 
 # ---------------------------------------------------------------------------
 # Dessin de la timeline
@@ -237,7 +258,7 @@ def draw_timeline(entries: list[dict]) -> None:
         col_end   = round((en_min - range_start_min) / minutes_per_col)
         col_width = max(1, col_end - col_start)
         label     = display_tag(tags)
-        color     = BLOCK_COLORS[idx % len(BLOCK_COLORS)]
+        color     = color_for_key(color_key(tags), BLOCK_COLORS)
         segments.append({
             "col_start": col_start,
             "col_width": col_width,
