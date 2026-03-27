@@ -1,117 +1,374 @@
 #!/usr/bin/env python3
+"""
+tw2graph — Affiche une timeline colorée des entrées Timewarrior pour une journée.
+
+Inspiré de `timew day`, utilise toute la largeur du terminal.
+La plage horaire affichée s'adapte automatiquement (première → dernière tâche).
+Seul le tag "libre" (ni --xxx ni -TW-xxx) est affiché dans chaque bloc.
+
+Options (identiques à tw2ics pour rester cohérent) :
+  --date DATE              Date au format YYYY-MM-DD (défaut : today)
+  --pomodoro / -p          Ajoute un bonus Pomodoro à chaque entrée.
+  --adjust   / -a          Recale les entrées bout à bout.
+  --pause HH:MMPTxxM       (avec --adjust) Insère une pause méridienne.
+  --tags TAG               Filtre inclusif (OR), répétable.
+"""
+
+import argparse
+import json
+import re
 import shutil
 import subprocess
-import json
-from datetime import datetime, timedelta
-from dateutil.parser import isoparse
-from dateutil import tz
-import argparse
+import sys
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
-# -----------------------
-# Helpers
-# -----------------------
-def run_timewarrior(filters):
-    cmd = ["timew", "export"] + filters
-    result = subprocess.run(cmd, check=True, stdout=subprocess.PIPE, text=True)
+LOCAL_TZ        = ZoneInfo("Europe/Brussels")
+TAG_PREFIX_CAT  = "--"
+TAG_PREFIX_DESC = "-TW-"
+
+# ---------------------------------------------------------------------------
+# Palette ANSI 256 couleurs — on tourne sur une liste de couleurs distinctes
+# ---------------------------------------------------------------------------
+BLOCK_COLORS = [
+    "\033[48;5;28m",   # vert foncé
+    "\033[48;5;38m",   # cyan
+    "\033[48;5;160m",  # rouge
+    "\033[48;5;202m",  # orange
+    "\033[48;5;57m",   # violet
+    "\033[48;5;33m",   # bleu
+    "\033[48;5;136m",  # jaune-brun
+    "\033[48;5;126m",  # magenta foncé
+    "\033[48;5;64m",   # vert olive
+    "\033[48;5;95m",   # brun-rosé
+]
+GAP_COLOR   = "\033[48;5;240m"   # gris pour les trous
+RESET       = "\033[0m"
+FG_WHITE    = "\033[97m"
+FG_BLACK    = "\033[30m"
+
+# ---------------------------------------------------------------------------
+# Parsing (réutilisé de tw2ics)
+# ---------------------------------------------------------------------------
+
+def parse_tw_time(s: str) -> datetime:
+    return datetime.fromisoformat(s.replace("Z", "+00:00"))
+
+
+def parse_pause(spec: str) -> tuple[int, int, timedelta]:
+    m = re.fullmatch(r"(\d{1,2}):(\d{2})PT(?:(\d+)H)?(?:(\d+)M)?", spec.strip())
+    if not m:
+        raise argparse.ArgumentTypeError(
+            f"Format de pause invalide : {spec!r}. Attendu : HH:MMPTxxM  ex. 12:00PT45M"
+        )
+    h, mn    = int(m.group(1)), int(m.group(2))
+    iso_h    = int(m.group(3) or 0)
+    iso_m    = int(m.group(4) or 0)
+    duration = timedelta(hours=iso_h, minutes=iso_m)
+    if duration == timedelta(0):
+        raise argparse.ArgumentTypeError("La durée de pause ne peut pas être nulle.")
+    return h, mn, duration
+
+
+def pause_trigger_utc(ref_utc: datetime, trigger_h: int, trigger_m: int) -> datetime:
+    ref_local     = ref_utc.astimezone(LOCAL_TZ)
+    trigger_local = ref_local.replace(hour=trigger_h, minute=trigger_m, second=0, microsecond=0)
+    return trigger_local.astimezone(timezone.utc)
+
+# ---------------------------------------------------------------------------
+# Données Timewarrior
+# ---------------------------------------------------------------------------
+
+def run_timewarrior(date_str: str) -> list[dict]:
+    try:
+        result = subprocess.run(
+            ["timew", "export", date_str],
+            check=True, stdout=subprocess.PIPE, text=True,
+        )
+    except subprocess.CalledProcessError as e:
+        print(f"Erreur lors de l'appel à timewarrior : {e}", file=sys.stderr)
+        sys.exit(1)
     return json.loads(result.stdout)
 
-def parse_duration(dur):
-    # ex: "T12:00PT45M"
-    tpart, ppart = dur.split("PT")
-    pause_start = datetime.strptime(tpart[1:], "%H:%M").time()
-    mins = 0
-    if "H" in ppart:
-        h, rest = ppart.split("H")
-        mins += int(h)*60
-        ppart = rest
-    if "M" in ppart:
-        m = ppart.replace("M", "")
-        mins += int(m)
-    return pause_start, mins
 
-def adjust_no_gaps(entries, pause=None):
-    adjusted = []
-    prev_end = None
-    for e in entries:
-        new = e.copy()
-        if prev_end and "end" in new:
-            start = isoparse(new["start"])
-            if start > prev_end + timedelta(minutes=1):
-                duration = isoparse(new["end"]) - start
-                new_start = prev_end + timedelta(minutes=1)
-                if pause:
-                    p_time, p_len = pause
-                    if new_start.time() >= p_time:
-                        new_start += timedelta(minutes=p_len)
-                new_end = new_start + duration
-                new["start"] = new_start.isoformat()
-                new["end"] = new_end.isoformat()
-        if "end" in new:
-            prev_end = isoparse(new["end"])
-        else:
-            prev_end = datetime.now(tz=tz.gettz("Europe/Brussels"))
-        adjusted.append(new)
+def filter_by_tags(entries: list[dict], tags: list[str]) -> list[dict]:
+    if not tags:
+        return entries
+    prefixed = {f"{TAG_PREFIX_CAT}{t}" for t in tags}
+    return [e for e in entries if prefixed.intersection(e.get("tags", []))]
+
+
+def extend_pomodoro(entry: dict) -> dict:
+    if "end" not in entry:
+        return entry
+    start   = parse_tw_time(entry["start"])
+    end     = parse_tw_time(entry["end"])
+    minutes = int((end - start).total_seconds() // 60)
+    bonus_map = [5, 5, 5, 15]
+    bonus = 0
+    if minutes > 0:
+        bonus += bonus_map[0]
+    for i in range(1, len(bonus_map)):
+        if minutes >= (i + 1) * 15:
+            bonus += bonus_map[i]
+    new_entry = entry.copy()
+    new_entry["end"] = (end + timedelta(minutes=bonus)).isoformat()
+    return new_entry
+
+
+def adjust_entries(entries: list[dict], pause: tuple | None = None) -> list[dict]:
+    adjusted   = []
+    prev_end   = None
+    pause_done = False
+
+    for entry in entries:
+        new_entry = entry.copy()
+        if "end" not in entry:
+            prev_end = datetime.now(tz=timezone.utc)
+            adjusted.append(new_entry)
+            continue
+
+        start    = parse_tw_time(entry["start"])
+        end      = parse_tw_time(entry["end"])
+        duration = end - start
+
+        if prev_end is None:
+            prev_end = end
+            adjusted.append(new_entry)
+            continue
+
+        if pause and not pause_done:
+            trigger_h, trigger_m, pause_duration = pause
+            trigger = pause_trigger_utc(prev_end, trigger_h, trigger_m)
+            if prev_end >= trigger:
+                prev_end  = prev_end + pause_duration
+                pause_done = True
+
+        new_start = prev_end + timedelta(minutes=1)
+        new_end   = new_start + duration
+        new_entry["start"] = new_start.isoformat()
+        new_entry["end"]   = new_end.isoformat()
+        prev_end = new_end
+        adjusted.append(new_entry)
+
     return adjusted
 
-def apply_pomodoro(entries):
-    bonus_map = [5,5,5,15]
-    out = []
-    for e in entries:
-        if "end" not in e: continue
-        start = isoparse(e["start"])
-        end = isoparse(e["end"])
-        minutes = int((end - start).total_seconds()//60)
-        bonus = bonus_map[0] if minutes > 0 else 1
-        for i in range(1,len(bonus_map)):
-            if minutes >= (i+1)*15:
-                bonus += bonus_map[i]
-        new = e.copy()
-        new["end"] = (end + timedelta(minutes=bonus)).isoformat()
-        out.append(new)
-    return out
+# ---------------------------------------------------------------------------
+# Extraction du tag affiché
+# ---------------------------------------------------------------------------
 
-# -----------------------
-# ASCII Timeline
-# -----------------------
-def draw_timeline(entries, width=None, start_hour=7, end_hour=17):
-    block_size_in_minutes = 5
-    if width is None:
-        width = shutil.get_terminal_size((120,20)).columns
-    blocks = int((end_hour - start_hour)*60 // block_size_in_minutes)
-    bar = [" "] * blocks
+def display_tag(tags: list[str]) -> str:
+    """Retourne le premier tag 'libre' (sans préfixe -- ni -TW-)."""
+    for t in tags:
+        if not t.startswith(TAG_PREFIX_CAT) and not t.startswith(TAG_PREFIX_DESC):
+            return t
+    return ""
 
-    for e in entries:
-        if "end" not in e: continue
-        s = isoparse(e["start"]).astimezone(tz.gettz("Europe/Brussels"))
-        en = isoparse(e["end"]).astimezone(tz.gettz("Europe/Brussels"))
-        start_idx = int(((s.hour*60 + s.minute) - start_hour*60)/block_size_in_minutes)
-        end_idx = int(((en.hour*60 + en.minute) - start_hour*60)/block_size_in_minutes)
-        if 0 <= start_idx <blocks:
-            bar[start_idx] = "▟"
-        for i in range(max(0,start_idx), min(blocks,end_idx)):
-            if bar[i] == " ":
-                bar[i] = "█"
+# ---------------------------------------------------------------------------
+# Dessin de la timeline
+# ---------------------------------------------------------------------------
 
-    scale = "".join(f"{(start_hour + (i*block_size_in_minutes)//60):02}" if (i*block_size_in_minutes)%60==0 else " " for i in range(blocks))
-    print(scale)
-    print("".join(bar))
+def minutes_of(dt: datetime) -> int:
+    local = dt.astimezone(LOCAL_TZ)
+    return local.hour * 60 + local.minute
 
-# -----------------------
-# Main
-# -----------------------
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("filter", nargs="*")
+
+def format_hhmm(total_minutes: int) -> str:
+    h  = (total_minutes // 60) % 24
+    mn = total_minutes % 60
+    return f"{h:02d}:{mn:02d}"
+
+
+def draw_timeline(entries: list[dict]) -> None:
+    """Dessine la timeline en utilisant toute la largeur du terminal."""
+
+    # --- filtrer les entrées complètes (avec start ET end) ---
+    complete = [e for e in entries if "end" in e]
+    # inclure les en-cours avec end = maintenant
+    in_progress = [e for e in entries if "end" not in e]
+
+    now_utc = datetime.now(tz=timezone.utc)
+    display_entries = []
+    for e in complete:
+        display_entries.append((
+            parse_tw_time(e["start"]),
+            parse_tw_time(e["end"]),
+            e.get("tags", []),
+        ))
+    for e in in_progress:
+        display_entries.append((
+            parse_tw_time(e["start"]),
+            now_utc,
+            e.get("tags", []),
+        ))
+
+    if not display_entries:
+        print("Aucune entrée à afficher.", file=sys.stderr)
+        return
+
+    # --- plage horaire ---
+    range_start_min = min(minutes_of(s) for s, _, _ in display_entries)
+    range_end_min   = max(minutes_of(en) for _, en, _ in display_entries)
+
+    # Arrondir au quart d'heure inférieur/supérieur pour un affichage propre
+    range_start_min = (range_start_min // 15) * 15
+    range_end_min   = ((range_end_min + 14) // 15) * 15
+    total_minutes   = range_end_min - range_start_min
+
+    if total_minutes <= 0:
+        print("Plage horaire invalide.", file=sys.stderr)
+        return
+
+    # --- dimensions du terminal ---
+    term_size  = shutil.get_terminal_size((120, 24))
+    term_width = term_size.columns
+    max_graph_lines = max(1, term_size.lines - 3)  # -1 commande, -1 ruler, -1 prompt suivant
+
+    # --- calculer la hauteur nécessaire pour afficher les labels ---
+    # On calcule d'abord la résolution (minutes par colonne)
+    minutes_per_col = total_minutes / term_width
+
+    # Pour chaque entrée, calculer largeur en colonnes et tag à afficher
+    segments = []
+    for idx, (s, en, tags) in enumerate(display_entries):
+        s_min  = minutes_of(s)
+        en_min = minutes_of(en)
+        col_start = round((s_min - range_start_min) / minutes_per_col)
+        col_end   = round((en_min - range_start_min) / minutes_per_col)
+        col_width = max(1, col_end - col_start)
+        label     = display_tag(tags)
+        color     = BLOCK_COLORS[idx % len(BLOCK_COLORS)]
+        segments.append({
+            "col_start": col_start,
+            "col_width": col_width,
+            "label":     label,
+            "color":     color,
+            "in_progress": tags in [e.get("tags", []) for e in in_progress],
+        })
+
+    # --- calcul du nombre de lignes nécessaire pour les labels ---
+    # On découpe le label pour tenir dans col_width caractères (multi-ligne)
+    def wrap_label(label: str, width: int) -> list[str]:
+        """Découpe le label en lignes de `width` caractères max."""
+        if width <= 0 or not label:
+            return []
+        lines = []
+        while label:
+            lines.append(label[:width])
+            label = label[width:]
+        return lines
+
+    max_lines = 1
+    for seg in segments:
+        lines = wrap_label(seg["label"], seg["col_width"])
+        max_lines = max(max_lines, len(lines))
+    max_lines = min(max_lines, max_graph_lines)
+
+    # --- construire les lignes du graphe ---
+    # On construit `max_lines` lignes de `term_width` caractères
+
+    # D'abord, construire un tableau de (couleur, char) par colonne
+    col_info = [None] * term_width  # None = pas de tâche
+
+    for seg in segments:
+        cs = seg["col_start"]
+        cw = seg["col_width"]
+        label_lines = wrap_label(seg["label"], cw)
+        for c in range(cs, min(cs + cw, term_width)):
+            col_info[c] = {
+                "color": seg["color"],
+                "label_lines": label_lines,
+            }
+
+    # Construire chaque ligne de texte
+    graph_lines = []
+    for line_idx in range(max_lines):
+        row = []
+        c   = 0
+        while c < term_width:
+            info = col_info[c]
+            if info is None:
+                # trou entre tâches
+                row.append(GAP_COLOR + " " + RESET)
+                c += 1
+            else:
+                # trouver l'étendue du même bloc
+                color = info["color"]
+                block_start = c
+                while c < term_width and col_info[c] is not None and col_info[c]["color"] == color:
+                    c += 1
+                block_width = c - block_start
+                label_lines = info["label_lines"]
+                char_line   = label_lines[line_idx] if line_idx < len(label_lines) else ""
+                # centrer le label dans le bloc
+                char_line_padded = char_line.ljust(block_width)[:block_width]
+                row.append(color + FG_WHITE + char_line_padded + RESET)
+        graph_lines.append("".join(row))
+
+    # --- ligne de graduation ---
+    ruler = []
+    tick_every = 15  # graduation toutes les 15 min
+    c = 0
+    while c < term_width:
+        t = range_start_min + round(c * minutes_per_col)
+        # aligner sur le multiple de tick_every le plus proche
+        rounded = round(t / tick_every) * tick_every
+        if abs(t - rounded) < minutes_per_col / 2 and rounded % 60 == 0:
+            label = format_hhmm(rounded)
+            ruler.append(label)
+            c += len(label)
+        else:
+            ruler.append(" ")
+            c += 1
+
+    ruler_str = "".join(ruler)[:term_width]
+
+    # --- affichage ---
+    print(ruler_str)
+    for line in graph_lines:
+        print(line)
+
+# ---------------------------------------------------------------------------
+# Point d'entrée
+# ---------------------------------------------------------------------------
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Affiche une timeline colorée des entrées Timewarrior.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument("--date", default="today",
+                        help="Date au format YYYY-MM-DD (défaut : today)")
+    parser.add_argument("--pomodoro", "-p", action="store_true",
+                        help="Ajoute un bonus Pomodoro à chaque entrée")
+    parser.add_argument("--adjust", "-a", action="store_true",
+                        help="Recale les entrées bout à bout")
+    parser.add_argument("--pause", metavar="HH:MMPTxxM",
+                        help="Pause méridienne (requiert --adjust). Ex. : 12:00PT45M")
+    parser.add_argument("--tags", action="append", default=[], metavar="TAG",
+                        help="Filtre inclusif (OR), répétable : --tags pro --tags perso")
     args = parser.parse_args()
-    filters = args.filter
 
-    data = run_timewarrior(filters)
-    pause = parse_duration("T12:00PT45M")
-    print("\n=== Graphe brut ===")
-    draw_timeline(data, start_hour=7, end_hour=22)
+    pause_spec = None
+    if args.pause:
+        if not args.adjust:
+            parser.error("--pause requiert --adjust")
+        pause_spec = parse_pause(args.pause)
 
-    print("\n=== Graphe ajusté + pomodoro + pause ===")
-    draw_timeline(adjust_no_gaps(apply_pomodoro(data), pause=pause), start_hour=7, end_hour=22)
+    data = run_timewarrior(args.date)
+    data = filter_by_tags(data, args.tags)
+
+    if not data:
+        print("Aucune entrée trouvée pour ces critères.", file=sys.stderr)
+        sys.exit(0)
+
+    if args.pomodoro:
+        data = [extend_pomodoro(e) for e in data]
+    if args.adjust:
+        data = adjust_entries(data, pause=pause_spec)
+
+    draw_timeline(data)
+
 
 if __name__ == "__main__":
     main()
