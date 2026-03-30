@@ -1,34 +1,39 @@
 #!/usr/bin/env python3
 """
-tw2graph — Affiche une timeline colorée des entrées Timewarrior pour une journée.
+tw2graph — Affiche une timeline colorée des entrées Timewarrior.
 
 Inspiré de `timew day`, utilise toute la largeur du terminal.
-La plage horaire affichée s'adapte automatiquement (première → dernière tâche).
+La plage horaire est commune à tous les jours affichés (min début → max fin).
 Seul le tag "libre" (ni --xxx ni -TW-xxx) est affiché dans chaque bloc.
+Deux morceaux d'une même tâche (même tag -TW-) partagent la même couleur.
 
 Options (identiques à tw2ics pour rester cohérent) :
-  --date DATE              Date au format YYYY-MM-DD (défaut : today)
+  --date DATE              Une date YYYY-MM-DD  OU  une plage YYYY-MM-DD - YYYY-MM-DD
+                           (défaut : today)
   --pomodoro / -p          Ajoute un bonus Pomodoro à chaque entrée.
-  --adjust   / -a          Recale les entrées bout à bout.
+  --adjust   / -a          Recale les entrées bout à bout (par jour).
   --pause HH:MMPTxxM       (avec --adjust) Insère une pause méridienne.
   --tags TAG               Filtre inclusif (OR), répétable.
 """
 
 import argparse
+import hashlib
 import json
 import re
 import shutil
 import subprocess
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 LOCAL_TZ        = ZoneInfo("Europe/Brussels")
 TAG_PREFIX_CAT  = "--"
 TAG_PREFIX_DESC = "-TW-"
 
+DAY_NAMES = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"]
+
 # ---------------------------------------------------------------------------
-# Palette ANSI 256 couleurs — on tourne sur une liste de couleurs distinctes
+# Palette ANSI 256 couleurs
 # ---------------------------------------------------------------------------
 BLOCK_COLORS = [
     "\033[48;5;28m",   # vert foncé
@@ -42,18 +47,57 @@ BLOCK_COLORS = [
     "\033[48;5;64m",   # vert olive
     "\033[48;5;95m",   # brun-rosé
 ]
-GAP_COLOR   = "\033[48;5;240m"   # gris pour les trous
+GAP_COLOR   = "\033[48;5;240m"  # gris pour les trous dans la journée
+EMPTY_COLOR = "\033[48;5;235m"  # gris très foncé pour les jours sans tâche
 RESET       = "\033[0m"
 FG_WHITE    = "\033[97m"
-FG_BLACK    = "\033[30m"
+BOLD        = "\033[1m"
 
 # ---------------------------------------------------------------------------
-# Parsing (réutilisé de tw2ics)
+# Parsing dates
 # ---------------------------------------------------------------------------
 
-def parse_tw_time(s: str) -> datetime:
-    return datetime.fromisoformat(s.replace("Z", "+00:00"))
+def parse_date_arg(s: str) -> tuple[date, date]:
+    """
+    Accepte :
+      - "today"
+      - "YYYY-MM-DD"
+      - "YYYY-MM-DD - YYYY-MM-DD"
+    Retourne (date_début, date_fin) incluses.
+    """
+    s = s.strip()
+    if s == "today":
+        today = date.today()
+        return today, today
 
+    range_m = re.fullmatch(r"(\d{4}-\d{2}-\d{2})\s*-\s*(\d{4}-\d{2}-\d{2})", s)
+    if range_m:
+        d1 = date.fromisoformat(range_m.group(1))
+        d2 = date.fromisoformat(range_m.group(2))
+        if d2 < d1:
+            d1, d2 = d2, d1
+        return d1, d2
+
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", s):
+        d = date.fromisoformat(s)
+        return d, d
+
+    raise argparse.ArgumentTypeError(
+        f"Format de date invalide : {s!r}. "
+        "Attendu : today | YYYY-MM-DD | YYYY-MM-DD - YYYY-MM-DD"
+    )
+
+
+def date_range(d1: date, d2: date) -> list[date]:
+    days, cur = [], d1
+    while cur <= d2:
+        days.append(cur)
+        cur += timedelta(days=1)
+    return days
+
+# ---------------------------------------------------------------------------
+# Parsing pause
+# ---------------------------------------------------------------------------
 
 def parse_pause(spec: str) -> tuple[int, int, timedelta]:
     m = re.fullmatch(r"(\d{1,2}):(\d{2})PT(?:(\d+)H)?(?:(\d+)M)?", spec.strip())
@@ -78,6 +122,10 @@ def pause_trigger_utc(ref_utc: datetime, trigger_h: int, trigger_m: int) -> date
 # ---------------------------------------------------------------------------
 # Données Timewarrior
 # ---------------------------------------------------------------------------
+
+def parse_tw_time(s: str) -> datetime:
+    return datetime.fromisoformat(s.replace("Z", "+00:00"))
+
 
 def run_timewarrior(date_str: str) -> list[dict]:
     try:
@@ -111,54 +159,44 @@ def extend_pomodoro(entry: dict) -> dict:
     for i in range(1, len(bonus_map)):
         if minutes >= (i + 1) * 15:
             bonus += bonus_map[i]
-    new_entry = entry.copy()
+    new_entry        = entry.copy()
     new_entry["end"] = (end + timedelta(minutes=bonus)).isoformat()
     return new_entry
 
 
 def adjust_entries(entries: list[dict], pause: tuple | None = None) -> list[dict]:
-    adjusted   = []
-    prev_end   = None
-    pause_done = False
-
+    adjusted, prev_end, pause_done = [], None, False
     for entry in entries:
         new_entry = entry.copy()
         if "end" not in entry:
             prev_end = datetime.now(tz=timezone.utc)
             adjusted.append(new_entry)
             continue
-
-        start    = parse_tw_time(entry["start"])
-        end      = parse_tw_time(entry["end"])
-        duration = end - start
-
+        start, end = parse_tw_time(entry["start"]), parse_tw_time(entry["end"])
+        duration   = end - start
         if prev_end is None:
             prev_end = end
             adjusted.append(new_entry)
             continue
-
         if pause and not pause_done:
             trigger_h, trigger_m, pause_duration = pause
             trigger = pause_trigger_utc(prev_end, trigger_h, trigger_m)
             if prev_end >= trigger:
                 prev_end  = prev_end + pause_duration
                 pause_done = True
-
         new_start = prev_end + timedelta(minutes=1)
         new_end   = new_start + duration
         new_entry["start"] = new_start.isoformat()
         new_entry["end"]   = new_end.isoformat()
         prev_end = new_end
         adjusted.append(new_entry)
-
     return adjusted
 
 # ---------------------------------------------------------------------------
-# Extraction du tag affiché et de la clé de couleur
+# Tags : affichage et couleur
 # ---------------------------------------------------------------------------
 
 def display_tag(tags: list[str]) -> str:
-    """Retourne le premier tag 'libre' (sans préfixe -- ni -TW-)."""
     for t in tags:
         if not t.startswith(TAG_PREFIX_CAT) and not t.startswith(TAG_PREFIX_DESC):
             return t
@@ -166,27 +204,20 @@ def display_tag(tags: list[str]) -> str:
 
 
 def color_key(tags: list[str]) -> str:
-    """
-    Retourne une clé stable pour la couleur d'un bloc.
-    Priorité : tag -TW-xxxx (identifiant de tâche) > tag libre > chaîne vide.
-    Ainsi deux morceaux de la même tâche auront toujours la même couleur.
-    """
     for t in tags:
         if t.startswith(TAG_PREFIX_DESC):
-            return t  # ex. "-TW-b2e53133"
-    return display_tag(tags)  # fallback sur le tag affiché
+            return t
+    return display_tag(tags)
 
 
-def color_for_key(key: str, palette: list[str]) -> str:
-    """Dérive un index de couleur stable par hachage de la clé."""
-    import hashlib
+def color_for_key(key: str) -> str:
     if not key:
-        return palette[0]
+        return BLOCK_COLORS[0]
     h = int(hashlib.md5(key.encode()).hexdigest(), 16)
-    return palette[h % len(palette)]
+    return BLOCK_COLORS[h % len(BLOCK_COLORS)]
 
 # ---------------------------------------------------------------------------
-# Dessin de la timeline
+# Helpers
 # ---------------------------------------------------------------------------
 
 def minutes_of(dt: datetime) -> int:
@@ -195,145 +226,140 @@ def minutes_of(dt: datetime) -> int:
 
 
 def format_hhmm(total_minutes: int) -> str:
-    h  = (total_minutes // 60) % 24
-    mn = total_minutes % 60
-    return f"{h:02d}:{mn:02d}"
+    return f"{(total_minutes // 60) % 24:02d}:{total_minutes % 60:02d}"
 
 
-def draw_timeline(entries: list[dict]) -> None:
-    """Dessine la timeline en utilisant toute la largeur du terminal."""
+def wrap_label(label: str, width: int) -> list[str]:
+    if width <= 0 or not label:
+        return []
+    lines = []
+    while label:
+        lines.append(label[:width])
+        label = label[width:]
+    return lines
 
-    # --- filtrer les entrées complètes (avec start ET end) ---
-    complete = [e for e in entries if "end" in e]
-    # inclure les en-cours avec end = maintenant
-    in_progress = [e for e in entries if "end" not in e]
+# ---------------------------------------------------------------------------
+# Dessin d'une ligne de jour
+# ---------------------------------------------------------------------------
+
+def build_day_rows(
+    day_entries: list[tuple[datetime, datetime, list[str]]],
+    range_start_min: int,
+    total_minutes: int,
+    graph_width: int,
+    max_lines: int,
+) -> list[str]:
+    if not day_entries:
+        return [EMPTY_COLOR + " " * graph_width + RESET]
+
+    minutes_per_col = total_minutes / graph_width
+
+    segments = []
+    for s, en, tags in day_entries:
+        s_min     = minutes_of(s)
+        en_min    = minutes_of(en)
+        col_start = round((s_min - range_start_min) / minutes_per_col)
+        col_end   = round((en_min - range_start_min) / minutes_per_col)
+        col_width = max(1, col_end - col_start)
+        segments.append({
+            "col_start":   col_start,
+            "col_width":   col_width,
+            "label":       display_tag(tags),
+            "color":       color_for_key(color_key(tags)),
+        })
+
+    col_info: list[dict | None] = [None] * graph_width
+    for seg in segments:
+        cs          = seg["col_start"]
+        cw          = seg["col_width"]
+        label_lines = wrap_label(seg["label"], cw)
+        for c in range(cs, min(cs + cw, graph_width)):
+            col_info[c] = {"color": seg["color"], "label_lines": label_lines}
+
+    rows = []
+    for line_idx in range(max_lines):
+        row, c = [], 0
+        while c < graph_width:
+            info = col_info[c]
+            if info is None:
+                row.append(GAP_COLOR + " " + RESET)
+                c += 1
+            else:
+                color       = info["color"]
+                block_start = c
+                while c < graph_width and col_info[c] is not None and col_info[c]["color"] == color:
+                    c += 1
+                block_width      = c - block_start
+                label_lines      = info["label_lines"]
+                char_line        = label_lines[line_idx] if line_idx < len(label_lines) else ""
+                char_line_padded = char_line.ljust(block_width)[:block_width]
+                row.append(color + FG_WHITE + char_line_padded + RESET)
+        rows.append("".join(row))
+    return rows
+
+# ---------------------------------------------------------------------------
+# Dessin global
+# ---------------------------------------------------------------------------
+
+def draw_all(days_data: list[tuple[date, list[dict]]]) -> None:
+    term_size   = shutil.get_terminal_size((120, 24))
+    term_width  = term_size.columns
+    term_height = term_size.lines
+
+    prefix_width = 7   # "Lun 23 "
+    graph_width  = term_width - prefix_width
 
     now_utc = datetime.now(tz=timezone.utc)
-    display_entries = []
-    for e in complete:
-        display_entries.append((
-            parse_tw_time(e["start"]),
-            parse_tw_time(e["end"]),
-            e.get("tags", []),
-        ))
-    for e in in_progress:
-        display_entries.append((
-            parse_tw_time(e["start"]),
-            now_utc,
-            e.get("tags", []),
-        ))
 
-    if not display_entries:
+    # Résoudre les display_entries par jour
+    all_days: list[tuple[date, list[tuple[datetime, datetime, list[str]]]]] = []
+    all_flat: list[tuple[datetime, datetime, list[str]]] = []
+
+    for d, entries in days_data:
+        day_entries = []
+        for e in entries:
+            s  = parse_tw_time(e["start"])
+            en = parse_tw_time(e["end"]) if "end" in e else now_utc
+            day_entries.append((s, en, e.get("tags", [])))
+            all_flat.append((s, en, e.get("tags", [])))
+        all_days.append((d, day_entries))
+
+    if not all_flat:
         print("Aucune entrée à afficher.", file=sys.stderr)
         return
 
-    # --- plage horaire ---
-    range_start_min = min(minutes_of(s) for s, _, _ in display_entries)
-    range_end_min   = max(minutes_of(en) for _, en, _ in display_entries)
-
-    # Arrondir au quart d'heure inférieur/supérieur pour un affichage propre
-    range_start_min = (range_start_min // 15) * 15
-    range_end_min   = ((range_end_min + 14) // 15) * 15
+    # Plage horaire globale
+    range_start_min = (min(minutes_of(s)  for s, _, _ in all_flat) // 15) * 15
+    range_end_min   = ((max(minutes_of(en) for _, en, _ in all_flat) + 14) // 15) * 15
     total_minutes   = range_end_min - range_start_min
 
     if total_minutes <= 0:
         print("Plage horaire invalide.", file=sys.stderr)
         return
 
-    # --- dimensions du terminal ---
-    term_size  = shutil.get_terminal_size((120, 24))
-    term_width = term_size.columns
-    max_graph_lines = max(1, term_size.lines - 3)  # -1 commande, -1 ruler, -1 prompt suivant
+    minutes_per_col = total_minutes / graph_width
 
-    # --- calculer la hauteur nécessaire pour afficher les labels ---
-    # On calcule d'abord la résolution (minutes par colonne)
-    minutes_per_col = total_minutes / term_width
+    # Budget de lignes par jour (- 1 pour le ruler, - 1 pour le prompt)
+    n_days       = len(all_days)
+    lines_budget = max(1, (term_height - 2) // n_days)
 
-    # Pour chaque entrée, calculer largeur en colonnes et tag à afficher
-    segments = []
-    for idx, (s, en, tags) in enumerate(display_entries):
-        s_min  = minutes_of(s)
-        en_min = minutes_of(en)
-        col_start = round((s_min - range_start_min) / minutes_per_col)
-        col_end   = round((en_min - range_start_min) / minutes_per_col)
-        col_width = max(1, col_end - col_start)
-        label     = display_tag(tags)
-        color     = color_for_key(color_key(tags), BLOCK_COLORS)
-        segments.append({
-            "col_start": col_start,
-            "col_width": col_width,
-            "label":     label,
-            "color":     color,
-            "in_progress": tags in [e.get("tags", []) for e in in_progress],
-        })
+    # Max lignes nécessaires (basé sur labels + largeur des blocs)
+    max_lines_needed = 1
+    for _, day_entries in all_days:
+        for s, en, tags in day_entries:
+            col_start = round((minutes_of(s)  - range_start_min) / minutes_per_col)
+            col_end   = round((minutes_of(en) - range_start_min) / minutes_per_col)
+            col_width = max(1, col_end - col_start)
+            lw        = wrap_label(display_tag(tags), col_width)
+            max_lines_needed = max(max_lines_needed, len(lw))
 
-    # --- calcul du nombre de lignes nécessaire pour les labels ---
-    # On découpe le label pour tenir dans col_width caractères (multi-ligne)
-    def wrap_label(label: str, width: int) -> list[str]:
-        """Découpe le label en lignes de `width` caractères max."""
-        if width <= 0 or not label:
-            return []
-        lines = []
-        while label:
-            lines.append(label[:width])
-            label = label[width:]
-        return lines
+    max_lines = min(max_lines_needed, lines_budget)
 
-    max_lines = 1
-    for seg in segments:
-        lines = wrap_label(seg["label"], seg["col_width"])
-        max_lines = max(max_lines, len(lines))
-    max_lines = min(max_lines, max_graph_lines)
-
-    # --- construire les lignes du graphe ---
-    # On construit `max_lines` lignes de `term_width` caractères
-
-    # D'abord, construire un tableau de (couleur, char) par colonne
-    col_info = [None] * term_width  # None = pas de tâche
-
-    for seg in segments:
-        cs = seg["col_start"]
-        cw = seg["col_width"]
-        label_lines = wrap_label(seg["label"], cw)
-        for c in range(cs, min(cs + cw, term_width)):
-            col_info[c] = {
-                "color": seg["color"],
-                "label_lines": label_lines,
-            }
-
-    # Construire chaque ligne de texte
-    graph_lines = []
-    for line_idx in range(max_lines):
-        row = []
-        c   = 0
-        while c < term_width:
-            info = col_info[c]
-            if info is None:
-                # trou entre tâches
-                row.append(GAP_COLOR + " " + RESET)
-                c += 1
-            else:
-                # trouver l'étendue du même bloc
-                color = info["color"]
-                block_start = c
-                while c < term_width and col_info[c] is not None and col_info[c]["color"] == color:
-                    c += 1
-                block_width = c - block_start
-                label_lines = info["label_lines"]
-                char_line   = label_lines[line_idx] if line_idx < len(label_lines) else ""
-                # centrer le label dans le bloc
-                char_line_padded = char_line.ljust(block_width)[:block_width]
-                row.append(color + FG_WHITE + char_line_padded + RESET)
-        graph_lines.append("".join(row))
-
-    # --- ligne de graduation ---
-    ruler = []
-    tick_every = 15  # graduation toutes les 15 min
-    c = 0
-    while c < term_width:
-        t = range_start_min + round(c * minutes_per_col)
-        # aligner sur le multiple de tick_every le plus proche
-        rounded = round(t / tick_every) * tick_every
+    # Ruler
+    ruler, c = [" " * prefix_width], 0
+    while c < graph_width:
+        t       = range_start_min + round(c * minutes_per_col)
+        rounded = round(t / 15) * 15
         if abs(t - rounded) < minutes_per_col / 2 and rounded % 60 == 0:
             label = format_hhmm(rounded)
             ruler.append(label)
@@ -341,13 +367,15 @@ def draw_timeline(entries: list[dict]) -> None:
         else:
             ruler.append(" ")
             c += 1
+    print("".join(ruler)[:term_width])
 
-    ruler_str = "".join(ruler)[:term_width]
-
-    # --- affichage ---
-    print(ruler_str)
-    for line in graph_lines:
-        print(line)
+    # Lignes par jour
+    for d, day_entries in all_days:
+        prefix = f"{DAY_NAMES[d.weekday()]} {d.day:02d} "
+        rows   = build_day_rows(day_entries, range_start_min, total_minutes, graph_width, max_lines)
+        for i, row in enumerate(rows):
+            pfx = (BOLD + prefix + RESET) if i == 0 else (" " * prefix_width)
+            print(pfx + row)
 
 # ---------------------------------------------------------------------------
 # Point d'entrée
@@ -358,15 +386,20 @@ def main() -> None:
         description="Affiche une timeline colorée des entrées Timewarrior.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("--date", default="today",
-                        help="Date au format YYYY-MM-DD (défaut : today)")
+    parser.add_argument(
+        "--date","-d", default="today",
+        help=(
+            "Une date YYYY-MM-DD, 'today', ou une plage YYYY-MM-DD - YYYY-MM-DD "
+            "(défaut : today)"
+        ),
+    )
     parser.add_argument("--pomodoro", "-p", action="store_true",
                         help="Ajoute un bonus Pomodoro à chaque entrée")
     parser.add_argument("--adjust", "-a", action="store_true",
-                        help="Recale les entrées bout à bout")
-    parser.add_argument("--pause", metavar="HH:MMPTxxM",
+                        help="Recale les entrées bout à bout (par jour)")
+    parser.add_argument("--pause","-b", metavar="HH:MMPTxxM",
                         help="Pause méridienne (requiert --adjust). Ex. : 12:00PT45M")
-    parser.add_argument("--tags", action="append", default=[], metavar="TAG",
+    parser.add_argument("--tags","-t", action="append", default=[], metavar="TAG",
                         help="Filtre inclusif (OR), répétable : --tags pro --tags perso")
     args = parser.parse_args()
 
@@ -376,19 +409,26 @@ def main() -> None:
             parser.error("--pause requiert --adjust")
         pause_spec = parse_pause(args.pause)
 
-    data = run_timewarrior(args.date)
-    data = filter_by_tags(data, args.tags)
+    try:
+        d_start, d_end = parse_date_arg(args.date)
+    except argparse.ArgumentTypeError as e:
+        parser.error(str(e))
 
-    if not data:
+    days_data: list[tuple[date, list[dict]]] = []
+    for d in date_range(d_start, d_end):
+        raw  = run_timewarrior(d.isoformat())
+        data = filter_by_tags(raw, args.tags)
+        if args.pomodoro:
+            data = [extend_pomodoro(e) for e in data]
+        if args.adjust:
+            data = adjust_entries(data, pause=pause_spec)
+        days_data.append((d, data))
+
+    if all(len(entries) == 0 for _, entries in days_data):
         print("Aucune entrée trouvée pour ces critères.", file=sys.stderr)
         sys.exit(0)
 
-    if args.pomodoro:
-        data = [extend_pomodoro(e) for e in data]
-    if args.adjust:
-        data = adjust_entries(data, pause=pause_spec)
-
-    draw_timeline(data)
+    draw_all(days_data)
 
 
 if __name__ == "__main__":
