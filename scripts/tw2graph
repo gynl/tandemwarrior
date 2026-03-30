@@ -204,17 +204,37 @@ def display_tag(tags: list[str]) -> str:
 
 
 def color_key(tags: list[str]) -> str:
+    """
+    Cle de couleur = tag libre (description).
+    Deux entrees avec la meme description (tache recurrente) auront
+    toujours la meme couleur, meme si leurs IDs -TW- different.
+    Fallback sur le tag -TW- si aucun tag libre n'est present.
+    """
+    label = display_tag(tags)
+    if label:
+        return label
     for t in tags:
         if t.startswith(TAG_PREFIX_DESC):
             return t
-    return display_tag(tags)
+    return ""
 
 
 def color_for_key(key: str) -> str:
+    """
+    Couleur ANSI derivee de la cle par golden ratio hashing.
+    Repartit les valeurs de facon maximalement uniforme sur la palette :
+    deux cles consecutives dans l'espace de hash atterrissent sur des
+    indices aussi eloignes que possible — elimine les regroupements.
+    """
+    n = len(BLOCK_COLORS)
     if not key:
         return BLOCK_COLORS[0]
-    h = int(hashlib.md5(key.encode()).hexdigest(), 16)
-    return BLOCK_COLORS[h % len(BLOCK_COLORS)]
+    # SHA-256 -> entier 64 bits (plus de dispersion que MD5)
+    raw = int(hashlib.sha256(key.encode()).hexdigest()[:16], 16)
+    # Golden ratio hashing (constante de Fibonacci/Knuth : phi * 2^64)
+    PHI64 = 0x9E3779B97F4A7C15
+    idx   = (raw * PHI64 & 0xFFFFFFFFFFFFFFFF) % n
+    return BLOCK_COLORS[idx]
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -387,7 +407,7 @@ def main() -> None:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument(
-        "--date","-d", default="today",
+        "--date", default="today",
         help=(
             "Une date YYYY-MM-DD, 'today', ou une plage YYYY-MM-DD - YYYY-MM-DD "
             "(défaut : today)"
@@ -397,9 +417,9 @@ def main() -> None:
                         help="Ajoute un bonus Pomodoro à chaque entrée")
     parser.add_argument("--adjust", "-a", action="store_true",
                         help="Recale les entrées bout à bout (par jour)")
-    parser.add_argument("--pause","-b", metavar="HH:MMPTxxM",
+    parser.add_argument("--pause", metavar="HH:MMPTxxM",
                         help="Pause méridienne (requiert --adjust). Ex. : 12:00PT45M")
-    parser.add_argument("--tags","-t", action="append", default=[], metavar="TAG",
+    parser.add_argument("--tags", action="append", default=[], metavar="TAG",
                         help="Filtre inclusif (OR), répétable : --tags pro --tags perso")
     args = parser.parse_args()
 
