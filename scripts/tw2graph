@@ -350,10 +350,12 @@ def build_day_rows(
 # Dessin global
 # ---------------------------------------------------------------------------
 
-def draw_all(days_data: list[tuple[date, list[dict]]]) -> None:
-    term_size   = shutil.get_terminal_size((120, 24))
-    term_width  = term_size.columns
-    term_height = term_size.lines
+def draw_all(days_data: list[tuple[date, list[dict]]], term_width: int = 0, term_height: int = 0) -> list[str]:
+    """Construit et retourne les lignes ANSI (sans les printer)."""
+    if not term_width or not term_height:
+        term_size   = shutil.get_terminal_size((120, 24))
+        term_width  = term_size.columns
+        term_height = term_size.lines
 
     prefix_width = 7   # "Lun 23 "
     graph_width  = term_width - prefix_width
@@ -374,8 +376,7 @@ def draw_all(days_data: list[tuple[date, list[dict]]]) -> None:
         all_days.append((d, day_entries))
 
     if not all_flat:
-        print("Aucune entrée à afficher.", file=sys.stderr)
-        return
+        return ["Aucune entrée à afficher."]
 
     # Plage horaire globale
     range_start_min = (min(minutes_of(s)  for s, _, _ in all_flat) // 15) * 15
@@ -383,8 +384,7 @@ def draw_all(days_data: list[tuple[date, list[dict]]]) -> None:
     total_minutes   = range_end_min - range_start_min
 
     if total_minutes <= 0:
-        print("Plage horaire invalide.", file=sys.stderr)
-        return
+        return ["Plage horaire invalide."]
 
     minutes_per_col = total_minutes / graph_width
 
@@ -404,6 +404,8 @@ def draw_all(days_data: list[tuple[date, list[dict]]]) -> None:
 
     max_lines = min(max_lines_needed, lines_budget)
 
+    output_lines = []
+
     # Ruler
     ruler, c = [" " * prefix_width], 0
     while c < graph_width:
@@ -416,7 +418,7 @@ def draw_all(days_data: list[tuple[date, list[dict]]]) -> None:
         else:
             ruler.append(" ")
             c += 1
-    print("".join(ruler)[:term_width])
+    output_lines.append("".join(ruler)[:term_width])
 
     # Lignes par jour
     for d, day_entries in all_days:
@@ -424,11 +426,28 @@ def draw_all(days_data: list[tuple[date, list[dict]]]) -> None:
         rows   = build_day_rows(day_entries, range_start_min, total_minutes, graph_width, max_lines)
         for i, row in enumerate(rows):
             pfx = (BOLD + prefix + RESET) if i == 0 else (" " * prefix_width)
-            print(pfx + row)
+            output_lines.append(pfx + row)
+
+    return output_lines
 
 # ---------------------------------------------------------------------------
 # Point d'entrée
 # ---------------------------------------------------------------------------
+
+def build_days_data(args) -> list[tuple[date, list[dict]]]:
+    """Collecte et prépare les données Timewarrior selon les args."""
+    days_data: list[tuple[date, list[dict]]] = []
+    for d in date_range(*parse_date_arg(args.date)):
+        raw  = run_timewarrior(d.isoformat())
+        data = filter_by_tags(raw, args.tags)
+        if args.pomodoro:
+            data = [extend_pomodoro(e) for e in data]
+        if args.adjust:
+            pause_spec = parse_pause(args.pause) if args.pause else None
+            data = adjust_entries(data, pause=pause_spec)
+        days_data.append((d, data))
+    return days_data
+
 
 def main() -> None:
     parser = argparse.ArgumentParser(
@@ -450,34 +469,62 @@ def main() -> None:
                         help="Pause méridienne (requiert --adjust). Ex. : 12:00PT45M")
     parser.add_argument("--tags", "-t", action="append", default=[], metavar="TAG",
                         help="Filtre inclusif (OR), répétable : --tags pro --tags perso")
+    parser.add_argument("--live", "-l", action="store_true",
+                        help="Mode live : rafraîchissement continu via Rich Live (Ctrl-C pour quitter)")
+    parser.add_argument("--interval", "-i", type=float, default=5.0, metavar="SEC",
+                        help="Intervalle de rafraîchissement en mode --live (défaut : 5s)")
     args = parser.parse_args()
 
-    pause_spec = None
-    if args.pause:
-        if not args.adjust:
-            parser.error("--pause requiert --adjust")
-        pause_spec = parse_pause(args.pause)
+    if args.pause and not args.adjust:
+        parser.error("--pause requiert --adjust")
 
     try:
-        d_start, d_end = parse_date_arg(args.date)
+        parse_date_arg(args.date)  # validation anticipée
     except argparse.ArgumentTypeError as e:
         parser.error(str(e))
 
-    days_data: list[tuple[date, list[dict]]] = []
-    for d in date_range(d_start, d_end):
-        raw  = run_timewarrior(d.isoformat())
-        data = filter_by_tags(raw, args.tags)
-        if args.pomodoro:
-            data = [extend_pomodoro(e) for e in data]
-        if args.adjust:
-            data = adjust_entries(data, pause=pause_spec)
-        days_data.append((d, data))
+    if args.live:
+        # Mode live : Rich Live + Text.from_ansi()
+        try:
+            from rich.live   import Live
+            from rich.text   import Text
+            from rich.group  import Group
+            from rich.console import Console
+        except ImportError:
+            print("Le mode --live requiert 'rich' : pip install rich", file=sys.stderr)
+            sys.exit(1)
 
-    if all(len(entries) == 0 for _, entries in days_data):
-        print("Aucune entrée trouvée pour ces critères.", file=sys.stderr)
-        sys.exit(0)
+        import time
 
-    draw_all(days_data)
+        console = Console()
+
+        def render() -> Group:
+            term = shutil.get_terminal_size((console.width, console.height))
+            try:
+                days_data = build_days_data(args)
+            except SystemExit:
+                return Group(Text("Erreur Timewarrior.", style="red"))
+            if all(len(e) == 0 for _, e in days_data):
+                return Group(Text("Aucune entrée trouvée.", style="dim"))
+            lines = draw_all(days_data, term_width=term.columns, term_height=term.lines)
+            return Group(*[Text.from_ansi(line) for line in lines])
+
+        with Live(render(), console=console, refresh_per_second=1, screen=False) as live:
+            try:
+                while True:
+                    time.sleep(args.interval)
+                    live.update(render())
+            except KeyboardInterrupt:
+                pass
+
+    else:
+        # Mode one-shot classique
+        days_data = build_days_data(args)
+        if all(len(entries) == 0 for _, entries in days_data):
+            print("Aucune entrée trouvée pour ces critères.", file=sys.stderr)
+            sys.exit(0)
+        for line in draw_all(days_data):
+            print(line)
 
 
 if __name__ == "__main__":
