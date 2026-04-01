@@ -252,7 +252,7 @@ def main() -> None:
         ),
     )
     parser.add_argument("--title",    "-t", help="Nom de base du fichier de sortie")
-    parser.add_argument("--category", "-c", default="did", help="Catégorie ICS (défaut : did)")
+    parser.add_argument("--category", "-c", default="logged", help="Catégorie ICS (défaut : logged)")
     parser.add_argument(
         "--tags", action="append", default=[], metavar="TAG",
         help="Filtre inclusif (OR), répétable : --tags pro --tags perso",

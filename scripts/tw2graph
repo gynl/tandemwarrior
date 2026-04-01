@@ -417,9 +417,9 @@ def main() -> None:
                         help="Ajoute un bonus Pomodoro à chaque entrée")
     parser.add_argument("--adjust", "-a", action="store_true",
                         help="Recale les entrées bout à bout (par jour)")
-    parser.add_argument("--pause", metavar="HH:MMPTxxM",
+    parser.add_argument("--pause","-b", metavar="HH:MMPTxxM",
                         help="Pause méridienne (requiert --adjust). Ex. : 12:00PT45M")
-    parser.add_argument("--tags", action="append", default=[], metavar="TAG",
+    parser.add_argument("--tags", "-t", action="append", default=[], metavar="TAG",
                         help="Filtre inclusif (OR), répétable : --tags pro --tags perso")
     args = parser.parse_args()
 
