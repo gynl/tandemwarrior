@@ -35,7 +35,8 @@ DAY_NAMES = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"]
 # ---------------------------------------------------------------------------
 # Palette ANSI 256 couleurs
 # ---------------------------------------------------------------------------
-BLOCK_COLORS = [
+# BLOCK_COLORS - 10 couleurs #Abandonnés
+"""BLOCK_COLORS = [
     "\033[48;5;28m",   # vert foncé
     "\033[48;5;38m",   # cyan
     "\033[48;5;160m",  # rouge
@@ -47,6 +48,34 @@ BLOCK_COLORS = [
     "\033[48;5;64m",   # vert olive
     "\033[48;5;95m",   # brun-rosé
 ]
+"""
+# BLOCK COLORS — 20 couleurs
+BLOCK_COLORS = [
+    # --- Originales (adoucies) ---
+    "\033[48;5;28m",   # vert forêt
+    "\033[48;5;38m",   # cyan ardoise
+    "\033[48;5;160m",  # rouge brique
+    "\033[48;5;202m",  # orange brûlé
+    "\033[48;5;57m",   # violet doux
+    "\033[48;5;33m",   # bleu acier
+    "\033[48;5;136m",  # ocre doré
+    "\033[48;5;126m",  # prune
+    "\033[48;5;64m",   # olive
+    "\033[48;5;95m",   # rose vieux
+
+    # --- Nouvelles ---
+    "\033[48;5;69m",   # bleu pervenche
+    "\033[48;5;72m",   # vert sauge
+    "\033[48;5;104m",  # lavande
+    "\033[48;5;131m",  # terracotta
+    "\033[48;5;37m",   # sarcelle
+    "\033[48;5;61m",   # indigo
+    "\033[48;5;185m",  # jaune paille
+    "\033[48;5;175m",  # rose pâle
+    "\033[48;5;24m",   # bleu nuit
+    "\033[48;5;101m",  # kaki
+]
+
 GAP_COLOR   = "\033[48;5;240m"  # gris pour les trous dans la journée
 EMPTY_COLOR = "\033[48;5;235m"  # gris très foncé pour les jours sans tâche
 RESET       = "\033[0m"
@@ -407,7 +436,7 @@ def main() -> None:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument(
-        "--date", default="today",
+        "--date","-d", default="today",
         help=(
             "Une date YYYY-MM-DD, 'today', ou une plage YYYY-MM-DD - YYYY-MM-DD "
             "(défaut : today)"
