@@ -485,14 +485,10 @@ def main() -> None:
 
     if args.live:
         # Mode live : Rich Live + Text.from_ansi()
-        try:
-            from rich.live   import Live
-            from rich.text   import Text
-            from rich.group  import Group
-            from rich.console import Console
-        except ImportError:
-            print("Le mode --live requiert 'rich' : pip install rich", file=sys.stderr)
-            sys.exit(1)
+        from rich.live   import Live
+        from rich.text   import Text
+        from rich.console import Group
+        from rich.console import Console
 
         import time
 
