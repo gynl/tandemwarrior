@@ -1,0 +1,536 @@
+#!/usr/bin/env python3
+import json, subprocess, sys, re, os
+from datetime import datetime, timedelta, timezone, date
+from pathlib import Path
+
+# ─────────────────────────────────────────────────────────────
+# 1. DATA LOADING
+# ─────────────────────────────────────────────────────────────
+
+def load_tasks(filter_expr=None):
+    cmd = ["task"]
+    if filter_expr:
+        cmd += filter_expr.split()
+    cmd.append("export")
+    try:
+        result = subprocess.run(cmd, capture_output=True, text=True, check=True)
+        raw = result.stdout.strip()
+        return json.loads(raw) if raw else []
+    except Exception as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        return []
+
+# ─────────────────────────────────────────────────────────────
+# 2. HTML TEMPLATE (Modified JS Logic)
+# ─────────────────────────────────────────────────────────────
+
+HTML = r"""<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>Taskwarrior Calendar</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Segoe UI',sans-serif;background:#12121e;color:#e0e0e0;height:100vh;display:flex;flex-direction:column;overflow:hidden;user-select:none}
+#hdr{background:#16213e;padding:8px;display:flex;align-items:center;gap:10px;border-bottom:2px solid #0f3460;flex-shrink:0}
+#hdr h1{font-size:1rem;color:#e94560;flex:1}
+#hdr button{background:#0f3460;color:#cdd;border:1px solid #2a4a7f;border-radius:6px;padding:4px 10px;cursor:pointer}
+#hdr button:hover{background:#e94560;color:#fff}
+#main{display:flex;flex:1;overflow:hidden}
+#backlog{width:220px;background:#16213e;border-right:2px solid #0f3460;display:flex;flex-direction:column}
+#bl-hdr{padding:10px;font-size:.8rem;font-weight:bold;color:#e94560;background:#0f1f3a}
+#bl-items{flex:1;overflow-y:auto;padding:8px;display:flex;flex-direction:column;gap:6px}
+.bl-task{border-radius:5px;padding:8px;font-size:.75rem;cursor:grab;border-left:4px solid;background:rgba(255,255,255,0.05)}
+#cal-wrap{flex:1;display:flex;flex-direction:column;overflow:hidden}
+#cal-hdr{display:flex;background:#16213e;border-bottom:1px solid #0f3460}
+.dh{flex:1;text-align:center;padding:10px;border-right:1px solid #1a2a4a}
+.dh.today{color:#e94560;background:#1a1028}
+#cal-body{flex:1;overflow-y:auto;display:flex;position:relative}
+#tg{width:50px;border-right:1px solid #0f3460;position:relative}
+.tl{position:absolute;right:5px;font-size:.65rem;color:#4a6080;transform:translateY(-50%)}
+#days-grid{flex:1;display:flex;position:relative}
+.day-col{flex:1;border-right:1px solid #1a2a4a;position:relative}
+.day-col.drag-over{background:rgba(233,69,96,0.1)}
+.hl{position:absolute;left:0;right:0;border-top:1px solid #1c2a3c;pointer-events:none}
+.tb{position:absolute;border-radius:4px;padding:4px;font-size:.7rem;overflow:hidden;cursor:grab;border-left:3px solid;z-index:2}
+.tb-id{font-weight:bold;opacity:0.8}
+.resize-h{position:absolute;bottom:0;left:0;right:0;height:8px;cursor:s-resize}
+#cmd-panel{width:250px;background:#16213e;border-left:2px solid #0f3460;display:flex;flex-direction:column}
+#cmd-list{flex:1;overflow-y:auto;padding:10px}
+.cmd-item{background:#0d1a2e;border:1px solid #1e3050;padding:8px;margin-bottom:8px;border-radius:4px;font-family:monospace;font-size:0.75rem;color:#a8d8a8}
+#snap-ghost{position:absolute;background:rgba(246,201,14,0.15);border:2px dashed #f6c90e;display:none;pointer-events:none;z-index:10}
+.resize-h {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    height: 8px;
+    cursor: s-resize;
+    background: rgba(255, 255, 255, 0.1);
+}
+.resize-h:hover { background: rgba(233, 69, 96, 0.5); }
+/* Boutons de copie */
+.copy-btn {
+    background: #0f3460;
+    color: #00ffcc;
+    border: 1px solid #00ffcc;
+    border-radius: 4px;
+    padding: 2px 6px;
+    font-size: 0.6rem;
+    cursor: pointer;
+    float: right;
+    margin-left: 5px;
+}
+.copy-btn:hover { background: #00ffcc; color: #16213e; }
+
+#copy-all-btn {
+    width: 100%;
+    background: #e94560;
+    color: white;
+    border: none;
+    padding: 8px;
+    margin-bottom: 10px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-weight: bold;
+    font-size: 0.8rem;
+}
+#copy-all-btn:hover { background: #ff5e78; }
+
+/* Notification de succès éphémère */
+.toast {
+    position: fixed;
+    bottom: 20px;
+    right: 20px;
+    background: #00ffcc;
+    color: #12121e;
+    padding: 10px 20px;
+    border-radius: 5px;
+    font-weight: bold;
+    z-index: 1000;
+    display: none;
+}
+#tooltip {
+    position: fixed;
+    display: none;
+    background: #1a1a2e;
+    color: #e0e0e0;
+    border: 1px solid #4fc3f7;
+    padding: 10px;
+    border-radius: 6px;
+    font-size: 0.75rem;
+    z-index: 1000;
+    pointer-events: none; /* Important : ne gêne pas le survol des tâches */
+    box-shadow: 0 4px 15px rgba(0,0,0,0.5);
+    max-width: 300px;
+    line-height: 1.4;
+}
+.tt-label { color: #4fc3f7; font-weight: bold; margin-right: 5px; }
+.tt-val { color: #fff; }
+.tt-row { margin-bottom: 2px; border-bottom: 1px solid rgba(255,255,255,0.05); }
+</style>
+</head>
+<body>
+<div id="hdr">
+  <h1>📅 Task Calendar</h1>
+  <button onclick="nav(-7)">◀ Semaine</button>
+  <button onclick="goToday()">Aujourd'hui</button>
+  <button onclick="nav(7)">Semaine ▶</button>
+</div>
+<div id="main">
+  <div id="backlog"><div id="bl-hdr">BACKLOG</div><div id="bl-items"></div></div>
+  <div id="cal-wrap">
+    <div id="cal-hdr"><div style="width:50px"></div></div>
+    <div id="cal-body">
+      <div id="tg"></div>
+      <div id="days-grid"><div id="snap-ghost"></div></div>
+    </div>
+  </div>
+  <div id="cmd-panel">
+      <div id="bl-hdr">COMMANDES</div>
+      <div style="padding: 10px;">
+        <button id="copy-all-btn" onclick="copyAllCommands()">Copier tout (Copy All)</button>
+        <div id="cmd-list"></div>
+      </div>
+    </div>
+    <div id="toast" class="toast">Copié !</div>
+</div>
+
+<script>
+const TASKS_RAW = TASKS_JSON_PLACEHOLDER;
+let tasks = [...TASKS_RAW];
+let offsetDays = 0;
+const HOUR_PX = 60;
+const SNAP_MIN = 15;
+
+function parseD(s){
+    if(!s) return null;
+    const m = s.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/);
+    return m ? new Date(Date.UTC(+m[1],+m[2]-1,+m[3],+m[4],+m[5],+m[6])) : null;
+}
+
+function toTWDate(dt){
+    const p = n => String(n).padStart(2,'0');
+    return `${dt.getUTCFullYear()}${p(dt.getUTCMonth()+1)}${p(dt.getUTCDate())}T${p(dt.getUTCHours())}${p(dt.getUTCMinutes())}00Z`;
+}
+
+function getDurationMs(t){
+    if(t.duration) {
+        const m = t.duration.match(/PT(?:(\d+)H)?(?:(\d+)M)?/);
+        if(m) return ((parseInt(m[1]||0)*60) + parseInt(m[2]||0)) * 60000;
+    }
+    return 3600000; // 1h par défaut
+}
+
+function render(){
+    const now = new Date();
+    const start = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate() + offsetDays));
+
+    // RENDER DAYS HEADER
+    const hdr = document.getElementById('cal-hdr');
+    hdr.innerHTML = '<div style="width:50px"></div>';
+    const days = [];
+    for(let i=0; i<7; i++){
+        const d = new Date(start); d.setUTCDate(start.getUTCDate() + i);
+        days.push(d);
+        const div = document.createElement('div');
+        div.className = 'dh' + (d.toDateString() === new Date().toDateString() ? ' today' : '');
+        div.innerHTML = `<div>${d.toLocaleDateString('fr-FR', {weekday:'short'})}</div><b>${d.getUTCDate()}</b>`;
+        hdr.appendChild(div);
+    }
+
+    // RENDER TIME GUTTER
+    const tg = document.getElementById('tg');
+    tg.innerHTML = '';
+    for(let i=0; i<=24; i++) {
+        const l = document.createElement('div');
+        l.className = 'tl'; l.style.top = (i * HOUR_PX) + 'px';
+        l.textContent = i + ':00'; tg.appendChild(l);
+    }
+
+    // RENDER GRID
+    const grid = document.getElementById('days-grid');
+    grid.querySelectorAll('.day-col').forEach(e => e.remove());
+
+    days.forEach((day, idx) => {
+        const col = document.createElement('div');
+        col.className = 'day-col';
+        col.style.height = (24 * HOUR_PX) + 'px';
+
+        // Grid Lines
+        for(let h=0; h<24; h++){
+            const hl = document.createElement('div'); hl.className='hl'; hl.style.top=(h*HOUR_PX)+'px'; col.appendChild(hl);
+        }
+
+        // Drag & Drop events
+        col.ondragover = e => {
+            e.preventDefault();
+            col.classList.add('drag-over');
+            updateGhost(e, col);
+        };
+        col.ondragleave = () => { col.classList.remove('drag-over'); hideGhost(); };
+        col.ondrop = e => handleDrop(e, day);
+
+        // Filter tasks for this day
+        tasks.forEach(t => {
+            const sch = parseD(t.scheduled);
+            if(sch && sch.getUTCDate() === day.getUTCDate() && sch.getUTCMonth() === day.getUTCMonth()){
+                renderTask(t, col, sch);
+            }
+        });
+        grid.appendChild(col);
+    });
+
+    // RENDER BACKLOG
+    const bl = document.getElementById('bl-items');
+    bl.innerHTML = '';
+    tasks.filter(t => !t.scheduled && t.status === 'pending').forEach(t => {
+        const div = document.createElement('div');
+        div.className = 'bl-task';
+        div.style.borderColor = t.priority === 'H' ? '#e94560' : '#4a6080';
+        div.draggable = true;
+        div.onmousemove = e => showTooltip(e, t);
+        div.onmouseleave = hideTooltip;
+        div.innerHTML = `<div class="tb-id">#${t.id || t.uuid.slice(0,4)}</div>${t.description}`;
+        div.ondragstart = e => { e.dataTransfer.setData('text/plain', t.uuid); };
+        bl.appendChild(div);
+    });
+}
+
+function renderTask(t, col, sch) {
+    const div = document.createElement('div');
+    div.className = 'tb';
+    const durMs = getDurationMs(t);
+    const startMin = sch.getUTCHours() * 60 + sch.getUTCMinutes();
+    const heightPx = (durMs / 60000) * (HOUR_PX / 60);
+
+    div.style.top = (startMin * (HOUR_PX/60)) + 'px';
+    div.style.height = heightPx + 'px';
+    div.style.width = '95%';
+    div.style.background = 'rgba(15, 52, 96, 0.9)';
+    div.style.borderColor = t.priority === 'H' ? '#e94560' : '#4fc3f7';
+    div.draggable = true;
+    div.innerHTML = `<div class="tb-id">#${t.id || t.uuid.slice(0,4)}</div>${t.description}`;
+    div.onmousemove = e => showTooltip(e, t);
+    div.onmouseleave = hideTooltip;
+
+    // La poignée de redimensionnement
+    const handle = document.createElement('div');
+    handle.className = 'resize-h';
+    handle.onmousedown = e => initResize(e, t, div);
+    div.appendChild(handle);
+
+    div.ondragstart = e => { e.dataTransfer.setData('text/plain', t.uuid); };
+    col.appendChild(div);
+}
+
+function initResize(e, task, el) {
+    e.preventDefault();
+    e.stopPropagation(); // Empêche le drag de commencer
+
+    const startY = e.clientY;
+    const startH = el.offsetHeight;
+    const originalDurMs = getDurationMs(task);
+
+    function doResize(ev) {
+        const deltaY = ev.clientY - startY;
+        const newH = Math.max(HOUR_PX / 4, startH + deltaY); // Minimum 15min
+        el.style.height = newH + 'px';
+    }
+
+    function stopResize(ev) {
+        window.removeEventListener('mousemove', doResize);
+        window.removeEventListener('mouseup', stopResize);
+
+        const finalH = el.offsetHeight;
+        const newDurMs = Math.round((finalH / HOUR_PX) * 60 / SNAP_MIN) * SNAP_MIN * 60000;
+
+        if (newDurMs !== originalDurMs) {
+            applyResizeLogic(task, newDurMs, originalDurMs);
+        }
+    }
+
+    window.addEventListener('mousemove', doResize);
+    window.addEventListener('mouseup', stopResize);
+}
+
+function applyResizeLogic(task, newDurMs, oldDurMs) {
+    const uuid = task.uuid.slice(0, 8);
+    const hasSch = !!task.scheduled;
+    const hasDue = !!task.due;
+
+    // 1. Calcul de la nouvelle durée (ISO format)
+    const durMin = Math.round(newDurMs / 60000);
+    const h = Math.floor(durMin / 60);
+    const m = durMin % 60;
+    const durStr = `PT${h}H${m}M`;
+
+    const diffMin = Math.round((newDurMs - oldDurMs) / 60000);
+    let cmdParts = [`task ${uuid} mod`, `dur:${durStr}`];
+
+    // RÈGLE : La durée est modifiée dans TOUS les cas
+    task.duration = durStr;
+
+    // CAS 1 : sch défini (avec ou sans due)
+    if (hasSch) {
+        // On ajuste sch pour que le haut du bloc s'adapte au redimensionnement
+        cmdParts.push(`sch:sch-${diffMin}min`);
+
+        // Mise à jour locale pour le rendu immédiat
+        const currentSch = parseD(task.scheduled);
+        const newSchDate = new Date(currentSch.getTime() - (diffMin * 60000));
+        task.scheduled = toTWDate(newSchDate);
+    }
+    // CAS 2 : due défini SANS sch
+    else if (hasDue) {
+        // On ajuste due pour que le bas du bloc suive le curseur
+        cmdParts.push(`due:due+${diffMin}min`);
+
+        // Mise à jour locale pour le rendu
+        const currentDue = parseD(task.due);
+        const newDueDate = new Date(currentDue.getTime() + (diffMin * 60000));
+        task.due = toTWDate(newDueDate);
+    }
+
+    // Génération de la commande
+    addCmd(cmdParts.join(' '));
+    render(); // Rafraîchissement visuel
+}
+function updateGhost(e, col){
+    const ghost = document.getElementById('snap-ghost');
+    const rect = col.getBoundingClientRect();
+    const y = e.clientY - rect.top;
+    const snapY = Math.round(y / (HOUR_PX/4)) * (HOUR_PX/4);
+    ghost.style.display = 'block';
+    ghost.style.left = col.offsetLeft + 'px';
+    ghost.style.width = col.offsetWidth + 'px';
+    ghost.style.top = snapY + 'px';
+    ghost.style.height = HOUR_PX + 'px';
+}
+
+function hideGhost(){ document.getElementById('snap-ghost').style.display = 'none'; }
+
+function handleDrop(e, day){
+    e.preventDefault();
+    hideGhost();
+    const uuid = e.dataTransfer.getData('text/plain');
+    const col = e.currentTarget;
+    const rect = col.getBoundingClientRect();
+    const y = e.clientY - rect.top;
+    const totalMinutes = Math.round(y / (HOUR_PX/60) / SNAP_MIN) * SNAP_MIN;
+
+    const hours = Math.floor(totalMinutes / 60);
+    const mins = totalMinutes % 60;
+
+    const newDate = new Date(day);
+    newDate.setUTCHours(hours, mins, 0);
+
+    const task = tasks.find(t => t.uuid === uuid);
+    if(task) {
+        task.scheduled = toTWDate(newDate);
+        addCmd(`task ${task.uuid.slice(0,8)} mod sched:${task.scheduled}`);
+        render();
+    }
+}
+
+// Fonction pour afficher une petite notification
+function showToast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.style.display = 'block';
+    setTimeout(() => { t.style.display = 'none'; }, 2000);
+}
+
+// Fonction pour copier du texte
+function copyToClipboard(text) {
+    navigator.clipboard.writeText(text).then(() => {
+        showToast("Commande copiée !");
+    });
+}
+
+// Modifier la fonction addCmd pour inclure le bouton copy
+function addCmd(txt) {
+    const list = document.getElementById('cmd-list');
+    const div = document.createElement('div');
+    div.className = 'cmd-item';
+
+    // Création du bouton Copy individuel
+    const btn = document.createElement('button');
+    btn.className = 'copy-btn';
+    btn.textContent = 'Copy';
+    btn.onclick = () => copyToClipboard(txt);
+
+    div.appendChild(btn);
+    const span = document.createElement('span');
+    span.textContent = txt;
+    div.appendChild(span);
+
+    list.prepend(div);
+}
+
+// Fonction pour copier toutes les commandes d'un coup
+function copyAllCommands() {
+    const cmdItems = document.querySelectorAll('.cmd-item span');
+    if (cmdItems.length === 0) {
+        showToast("Rien à copier !");
+        return;
+    }
+
+    // On récupère les textes et on les joint avec un saut de ligne
+    // On inverse l'ordre car les commandes récentes sont en haut (prepend)
+    const allTxt = Array.from(cmdItems)
+        .reverse()
+        .map(el => el.textContent)
+        .join('\n');
+
+    navigator.clipboard.writeText(allTxt).then(() => {
+        showToast("Toutes les commandes sont dans le presse-papier !");
+    });
+}
+const tooltip = document.getElementById('tooltip');
+
+function getTaskTooltip(t) {
+    const virtualFilter = ["BLOCKING", "OVERDUE", "PENDING", "UNBLOCKED"];
+    const vTags = (t.annotations || []).map(a => a.description) // Note: Taskwarrior exporte parfois les virtual tags différemment
+                  .filter(tag => virtualFilter.includes(tag.toUpperCase()));
+
+    // Si taskwarrior exporte directement via une propriété tags
+    const allVirtuals = (t.tags || []).filter(tag => virtualFilter.includes(tag.toUpperCase()));
+
+    const rows = [
+        ["ID", t.id],
+        ["Description", t.description],
+        ["Status", t.status],
+        ["Scheduled", t.scheduled ? parseD(t.scheduled).toLocaleString() : null],
+        ["Due", t.due ? parseD(t.due).toLocaleString() : null],
+        ["Tags", t.tags ? t.tags.join(', ') : null],
+        ["Virtual Tags", allVirtuals.length ? allVirtuals.join(', ') : null],
+        ["UUID", t.uuid ? t.uuid.slice(0, 8) : null],
+        ["Urgency", t.urgency ? parseFloat(t.urgency).toFixed(2) : null],
+        ["Anchor Mode", t.anchor_mode],
+        ["CP", t.cp],
+        ["Anchor", t.anchor],
+        ["Chain Status", t.chain_status],
+        ["Duration", t.duration],
+        ["Priority", t.priority]
+    ];
+
+    return rows
+        .filter(r => r[1] !== undefined && r[1] !== null && r[1] !== "")
+        .map(r => `<div class="tt-row"><span class="tt-label">${r[0]}:</span><span class="tt-val">${r[1]}</span></div>`)
+        .join('');
+}
+
+function showTooltip(e, t) {
+    tooltip.innerHTML = getTaskTooltip(t);
+    tooltip.style.display = 'block';
+    updateTooltipPos(e);
+}
+
+function updateTooltipPos(e) {
+    const x = e.clientX + 15;
+    const y = e.clientY + 15;
+    // Ajustement si l'infobulle sort de l'écran à droite ou en bas
+    const tw = tooltip.offsetWidth;
+    const th = tooltip.offsetHeight;
+    const posX = (x + tw > window.innerWidth) ? e.clientX - tw - 15 : x;
+    const posY = (y + th > window.innerHeight) ? e.clientY - th - 15 : y;
+
+    tooltip.style.left = posX + 'px';
+    tooltip.style.top = posY + 'px';
+}
+
+function hideTooltip() {
+    tooltip.style.display = 'none';
+}
+
+function nav(d){ offsetDays += d; render(); }
+function goToday(){ offsetDays = 0; render(); }
+
+render();
+</script>
+<div id="tooltip"></div>
+</body>
+</html>
+"""
+
+def generate_html(tasks):
+    # Injection sécurisée du JSON
+    tasks_json = json.dumps(tasks, ensure_ascii=False)
+    return HTML.replace("TASKS_JSON_PLACEHOLDER", tasks_json)
+
+def main():
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument("-o","--output", default="tw-calendar.html")
+    parser.add_argument("--filter", default="status:pending")
+    args = parser.parse_args()
+
+    tasks = load_tasks(args.filter)
+    html = generate_html(tasks)
+
+    Path(args.output).write_text(html, encoding="utf-8")
+    print(f"Calendar generated: {args.output} ({len(tasks)} tasks)")
+
+if __name__ == "__main__":
+    main()
