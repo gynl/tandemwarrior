@@ -28,6 +28,367 @@ def load_from_stdin():
     except: return None
 
 # ─────────────────────────────────────────────────────────────
+# RECURRENCE ENGINE
+# ─────────────────────────────────────────────────────────────
+# Génère des tâches virtuelles à partir de cp: et anchor:
+# Injecté uniquement ici, côté Python — le JS n'est pas modifié.
+
+WEEKDAYS = {"mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5, "sun": 6}
+
+def _next_wd(d, wd):
+    """Prochain jour de semaine wd (0=lun) >= d (date)."""
+    delta = (wd - d.weekday()) % 7
+    return d + timedelta(days=delta)
+
+def _prev_wd(d, wd):
+    """Précédent jour de semaine wd (0=lun) <= d (date)."""
+    delta = (d.weekday() - wd) % 7
+    return d - timedelta(days=delta)
+
+def _last_dom(year, month):
+    """Dernier jour du mois."""
+    if month == 12:
+        return date(year + 1, 1, 1) - timedelta(days=1)
+    return date(year, month + 1, 1) - timedelta(days=1)
+
+def _nbd(d):
+    """Prochain jour ouvrable >= d (date)."""
+    while d.weekday() >= 5:
+        d += timedelta(days=1)
+    return d
+
+def _parse_time(anchor):
+    """Extrait @t=HH:MM de la chaîne anchor. Renvoie (h, m) ou None."""
+    m = re.search(r'@t=(\d{1,2}):(\d{2})', anchor)
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+def _apply_time(d, t):
+    """Applique une heure (h, m) à une date, renvoie datetime UTC."""
+    if t:
+        return datetime(d.year, d.month, d.day, t[0], t[1], 0, tzinfo=timezone.utc)
+    return datetime(d.year, d.month, d.day, 0, 0, 0, tzinfo=timezone.utc)
+
+def _parse_duration(s):
+    """Parse durée ISO 8601 ou secondes brutes → timedelta."""
+    if not s:
+        return None
+    if isinstance(s, (int, float)):
+        return timedelta(seconds=int(s))
+    s = str(s).strip()
+    if re.match(r'^\d+$', s):
+        return timedelta(seconds=int(s))
+    m = re.match(r'^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$', s, re.I)
+    if m:
+        return timedelta(
+            days=int(m.group(1) or 0), hours=int(m.group(2) or 0),
+            minutes=int(m.group(3) or 0), seconds=int(m.group(4) or 0)
+        )
+    return None
+
+def _tw(dt):
+    """datetime UTC → format taskwarrior 20260403T120000Z."""
+    return dt.strftime("%Y%m%dT%H%M%SZ")
+
+def anchor_dates(anchor, ref_due, win_start, win_end):
+    """
+    Calcule toutes les dates d'occurrence de l'anchor dans [win_start, win_end].
+    ref_due : datetime UTC de la due de base (pour l'alignement bi-hebdo etc.)
+    Retourne une liste de datetime UTC.
+    """
+    anchor = anchor.strip()
+    t = _parse_time(anchor)
+    results = []
+
+    def add_date(d):
+        """d est une date (pas datetime). Ajoute si dans fenêtre."""
+        dt = _apply_time(d, t)
+        if win_start <= dt <= win_end:
+            results.append(dt)
+
+    # ── y:MM-DD ─────────────────────────────────────────────
+    m = re.match(r'^y:(\d{1,2})-(\d{1,2})', anchor)
+    if m:
+        mo, dy = int(m.group(1)), int(m.group(2))
+        for yr in range(win_start.year, win_end.year + 1):
+            try: add_date(date(yr, mo, dy))
+            except ValueError: pass
+        return results
+
+    # ── m:last-wd ────────────────────────────────────────────
+    m = re.match(r'^m:last-(\w{3})', anchor)
+    if m:
+        wd = WEEKDAYS.get(m.group(1).lower())
+        if wd is not None:
+            cur = date(win_start.year, win_start.month, 1)
+            while cur <= win_end.date():
+                add_date(_prev_wd(_last_dom(cur.year, cur.month), wd))
+                cur = (date(cur.year, cur.month + 1, 1) if cur.month < 12
+                       else date(cur.year + 1, 1, 1))
+        return results
+
+    # ── m:ld@nbd (dernier jour du mois, ajusté jour ouvrable) ─
+    if re.match(r'^m:ld@nbd', anchor):
+        cur = date(win_start.year, win_start.month, 1)
+        while cur <= win_end.date():
+            add_date(_nbd(_last_dom(cur.year, cur.month)))
+            cur = (date(cur.year, cur.month + 1, 1) if cur.month < 12
+                   else date(cur.year + 1, 1, 1))
+        return results
+
+    # ── m:N@nbd / m:Nnbd ────────────────────────────────────
+    m = re.match(r'^m:(\d{1,2})@?nbd', anchor)
+    if m:
+        day = int(m.group(1))
+        cur = date(win_start.year, win_start.month, 1)
+        while cur <= win_end.date():
+            ld = _last_dom(cur.year, cur.month).day
+            add_date(_nbd(date(cur.year, cur.month, min(day, ld))))
+            cur = (date(cur.year, cur.month + 1, 1) if cur.month < 12
+                   else date(cur.year + 1, 1, 1))
+        return results
+
+    # ── m:1@prev-fri ────────────────────────────────────────
+    if re.match(r'^m:1@prev-fri', anchor):
+        cur = date(win_start.year, win_start.month, 1)
+        while cur <= win_end.date():
+            add_date(_prev_wd(date(cur.year, cur.month, 1), 4))
+            cur = (date(cur.year, cur.month + 1, 1) if cur.month < 12
+                   else date(cur.year + 1, 1, 1))
+        return results
+
+    # ── m:A..B (plage de jours dans le mois) ────────────────
+    m = re.match(r'^m:(\d{1,2})\.\.(\d{1,2})', anchor)
+    if m:
+        d1, d2 = int(m.group(1)), int(m.group(2))
+        cur = date(win_start.year, win_start.month, 1)
+        while cur <= win_end.date():
+            ld = _last_dom(cur.year, cur.month).day
+            for day in range(d1, min(d2, ld) + 1):
+                try: add_date(date(cur.year, cur.month, day))
+                except ValueError: pass
+            cur = (date(cur.year, cur.month + 1, 1) if cur.month < 12
+                   else date(cur.year + 1, 1, 1))
+        return results
+
+    # ── (m:A@nbd) | (m:B@nbd) ───────────────────────────────
+    multi = re.findall(r'm:(\d{1,2})@nbd', anchor)
+    if len(multi) >= 2:
+        days_list = [int(x) for x in multi]
+        cur = date(win_start.year, win_start.month, 1)
+        while cur <= win_end.date():
+            ld = _last_dom(cur.year, cur.month).day
+            for day in days_list:
+                add_date(_nbd(date(cur.year, cur.month, min(day, ld))))
+            cur = (date(cur.year, cur.month + 1, 1) if cur.month < 12
+                   else date(cur.year + 1, 1, 1))
+        return results
+
+    # ── m:N + w:wd (ex: m:13 + w:thu) ──────────────────────
+    m = re.match(r'^m:(\d{1,2})\s*\+\s*w:(\w{3})', anchor)
+    if m:
+        day, wd = int(m.group(1)), WEEKDAYS.get(m.group(2).lower())
+        if wd is not None:
+            cur = date(win_start.year, win_start.month, 1)
+            while cur <= win_end.date():
+                ld = _last_dom(cur.year, cur.month).day
+                if day <= ld:
+                    add_date(_next_wd(date(cur.year, cur.month, day), wd))
+                cur = (date(cur.year, cur.month + 1, 1) if cur.month < 12
+                       else date(cur.year + 1, 1, 1))
+        return results
+
+    # ── m:N (jour N du mois) ────────────────────────────────
+    m = re.match(r'^m:(\d{1,2})(?![\.\w])', anchor)
+    if m:
+        day = int(m.group(1))
+        cur = date(win_start.year, win_start.month, 1)
+        while cur <= win_end.date():
+            ld = _last_dom(cur.year, cur.month).day
+            try: add_date(date(cur.year, cur.month, min(day, ld)))
+            except ValueError: pass
+            cur = (date(cur.year, cur.month + 1, 1) if cur.month < 12
+                   else date(cur.year + 1, 1, 1))
+        return results
+
+    # ── m:rand@bd (jour ouvrable aléatoire → 1er ouvrable du mois) ─
+    if re.match(r'^m:rand@bd', anchor):
+        cur = date(win_start.year, win_start.month, 1)
+        while cur <= win_end.date():
+            add_date(_nbd(cur))
+            cur = (date(cur.year, cur.month + 1, 1) if cur.month < 12
+                   else date(cur.year + 1, 1, 1))
+        return results
+
+    # ── w/N:rand@nw (toutes les N semaines, début de semaine) ─
+    m = re.match(r'^w/(\d+):rand@nw', anchor)
+    if m and ref_due:
+        every = int(m.group(1))
+        ref_week = ref_due.date() - timedelta(days=ref_due.weekday())
+        cur = ref_week
+        while datetime(cur.year, cur.month, cur.day, tzinfo=timezone.utc) <= win_end:
+            add_date(cur)
+            cur += timedelta(weeks=every)
+        return results
+
+    # ── w/N:wd (toutes les N semaines, un jour fixe) ────────
+    m = re.match(r'^w/(\d+):(\w{3})(?!\.\.)', anchor)
+    if m:
+        every, wd = int(m.group(1)), WEEKDAYS.get(m.group(2).lower())
+        if wd is not None and ref_due:
+            start_d = _next_wd(ref_due.date(), wd)
+            cur = start_d
+            while datetime(cur.year, cur.month, cur.day, tzinfo=timezone.utc) <= win_end:
+                add_date(cur)
+                cur += timedelta(weeks=every)
+        return results
+
+    # ── w:A..B (plage de jours de semaine, toutes les semaines) ─
+    m = re.match(r'^w:(\w{3})\.\.(\w{3})', anchor)
+    if m:
+        wd1, wd2 = WEEKDAYS.get(m.group(1).lower()), WEEKDAYS.get(m.group(2).lower())
+        if wd1 is not None and wd2 is not None:
+            cur = win_start.date()
+            while cur <= win_end.date():
+                wday = cur.weekday()
+                in_range = (wd1 <= wday <= wd2) if wd1 <= wd2 else (wday >= wd1 or wday <= wd2)
+                if in_range: add_date(cur)
+                cur += timedelta(days=1)
+        return results
+
+    # ── w:wd (un jour de semaine, toutes les semaines) ──────
+    m = re.match(r'^w:(\w{3})(?!\.\.)', anchor)
+    if m:
+        wd = WEEKDAYS.get(m.group(1).lower())
+        if wd is not None:
+            cur = win_start.date()
+            while cur <= win_end.date():
+                if cur.weekday() == wd: add_date(cur)
+                cur += timedelta(days=1)
+        return results
+
+    return results
+
+
+def expand_recurrences(tasks, window_days=60):
+    """
+    Pour chaque tâche avec cp: ou anchor:, génère des tâches virtuelles
+    couvrant [aujourd'hui - 1j, aujourd'hui + window_days].
+    Les tâches virtuelles ont status='pending', un uuid dérivé,
+    et id=0 (comme les tâches complétées exportées).
+    Retourne la liste originale + les nouvelles tâches virtuelles.
+    """
+    now_utc = datetime.now(timezone.utc)
+    win_start = now_utc - timedelta(days=1)
+    win_end   = now_utc + timedelta(days=window_days)
+
+    result = list(tasks)
+    seen_uuids = {t['uuid'] for t in tasks}
+
+    for task in tasks:
+        # On ne génère des récurrences QUE pour les tâches "mères"
+        # (celles qui ont cp: ou anchor: ET qui ne sont pas déjà une instance)
+        # On ignore les tâches déjà complétées/supprimées comme base.
+        if task.get('status') in ('deleted',):
+            continue
+
+        cp_str  = task.get('cp')
+        anchor  = task.get('anchor', '')
+        has_cp  = bool(cp_str)
+        has_anchor = bool(anchor)
+
+        if not has_cp and not has_anchor:
+            continue
+
+        due_base = _parse_tw_date_str(task.get('due'))
+        sch_base = _parse_tw_date_str(task.get('scheduled'))
+        dur      = _parse_duration(task.get('duration'))
+
+        # ── CAS 1 : cp: seul (pas d'anchor) ─────────────────
+        # On génère des occurrences espacées de cp à partir de due_base
+        if has_cp and not has_anchor:
+            cp = _parse_duration(cp_str)
+            if not cp or not due_base:
+                continue
+
+            # Trouver la première occurrence dans la fenêtre
+            cur_due = due_base
+            # Reculer jusqu'avant win_start
+            while cur_due - cp >= win_start - timedelta(days=365):
+                cur_due -= cp
+            # Avancer jusqu'à win_start
+            while cur_due < win_start:
+                cur_due += cp
+
+            while cur_due <= win_end:
+                virt = _make_virtual(task, due=cur_due, dur=dur)
+                uid = virt['uuid']
+                if uid not in seen_uuids:
+                    seen_uuids.add(uid)
+                    result.append(virt)
+                cur_due += cp
+            continue
+
+        # ── CAS 2 : anchor: (avec ou sans cp) ───────────────
+        # L'anchor donne les dates d'occurrence (la due).
+        occurrences = anchor_dates(anchor, due_base or sch_base, win_start, win_end)
+        for occ_due in occurrences:
+            virt = _make_virtual(task, due=occ_due, dur=dur)
+            uid = virt['uuid']
+            if uid not in seen_uuids:
+                seen_uuids.add(uid)
+                result.append(virt)
+
+    return result
+
+
+def _parse_tw_date_str(s):
+    """Parse date taskwarrior → datetime UTC, ou None."""
+    if not s:
+        return None
+    try:
+        dt = datetime.strptime(s, "%Y%m%dT%H%M%SZ")
+        return dt.replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+
+
+def _make_virtual(base_task, due, dur):
+    """
+    Crée une copie de base_task avec la nouvelle due et un uuid dérivé.
+    L'uuid est basé sur uuid_base + date pour l'unicité.
+    Le scheduled est recalculé si la tâche originale avait scheduled + due.
+    """
+    base_uuid = base_task['uuid']
+    # Suffixe court basé sur la date de l'occurrence
+    date_key = due.strftime("%Y%m%d%H%M")
+    virt_uuid = base_uuid[:28] + date_key[-8:]  # 36 chars total
+
+    virt = dict(base_task)
+    virt['uuid'] = virt_uuid
+    virt['id'] = 0
+    virt['status'] = 'pending'
+    virt['due'] = _tw(due)
+    virt['_virtual'] = True  # marqueur interne (ignoré par le JS)
+
+    # Si la tâche d'origine avait scheduled ET due, on recalcule scheduled
+    orig_sch = _parse_tw_date_str(base_task.get('scheduled'))
+    orig_due = _parse_tw_date_str(base_task.get('due'))
+    if orig_sch and orig_due and dur:
+        # scheduled = due - duration (comme dans la tâche d'origine)
+        virt['scheduled'] = _tw(due - dur)
+    elif orig_sch and orig_due:
+        offset = orig_due - orig_sch
+        virt['scheduled'] = _tw(due - offset)
+    else:
+        # Pas de scheduled dans l'original : on n'en met pas
+        virt.pop('scheduled', None)
+
+    # Durée : on garde celle de la tâche d'origine
+    # (déjà dans virt via dict(base_task))
+
+    return virt
+
+# ─────────────────────────────────────────────────────────────
 # 2. HTML TEMPLATE
 # ─────────────────────────────────────────────────────────────
 
@@ -190,8 +551,9 @@ function render(){
             const durMs = getDurationMs(t);
 
             // Ne s'affiche au calendrier QUE si futur planifié
-            const isVisibleSch = sch && sch.getUTCDate() === day.getUTCDate() && sch >= now;
-            const isVisibleDueOnly = !sch && due && due.getUTCDate() === day.getUTCDate() && due >= now;
+            // On compare les dates locales (le calendrier affiche l'heure locale)
+            const isVisibleSch = sch && sch.toLocaleDateString() === day.toLocaleDateString() && sch >= now;
+            const isVisibleDueOnly = !sch && due && due.toLocaleDateString() === day.toLocaleDateString() && due >= now;
 
             if(isVisibleSch || isVisibleDueOnly){
                 // Deadline check
@@ -204,7 +566,7 @@ function render(){
                     const diff = Math.abs(endSch.getTime() - due.getTime());
                     if (diff < 60000) {
                         anchorClass = "anchor-both";
-                    } else if (due.getUTCDate() === day.getUTCDate()) {
+                    } else if (due.toLocaleDateString() === day.toLocaleDateString()) {
                         showDeadlineLine = true;
                     }
                 } else if (!sch) {
@@ -248,7 +610,7 @@ function renderTask(t, col, start, className){
     const div = document.createElement('div');
     div.className = 'tb ' + className;
     const durMs = getDurationMs(t);
-    const startMin = (start.getUTCHours() * 60) + start.getUTCMinutes();
+    const startMin = (start.getHours() * 60) + start.getMinutes();
 
     div.style.top = (startMin * (HOUR_PX/60)) + 'px';
     div.style.height = ((durMs / 60000) * (HOUR_PX/60)) + 'px';
@@ -271,7 +633,7 @@ function renderTask(t, col, start, className){
 }
 
 function renderDeadline(t, col, due){
-    const min = (due.getUTCHours() * 60) + due.getUTCMinutes();
+    const min = (due.getHours() * 60) + due.getMinutes();
     const l = document.createElement('div');
     l.className = 'deadline-line';
     l.style.top = (min * (HOUR_PX/60)) + 'px';
@@ -312,7 +674,8 @@ function handleDrop(e, day){
     const rect = e.currentTarget.getBoundingClientRect();
     const min = Math.round((e.clientY - rect.top) / (HOUR_PX/60) / SNAP_MIN) * SNAP_MIN;
     const newDate = new Date(day);
-    newDate.setUTCHours(Math.floor(min/60), min%60, 0);
+    // Les pixels représentent l'heure locale affichée → on construit la date en local
+    newDate.setHours(Math.floor(min/60), min%60, 0, 0);
     const twDate = toTWDate(newDate);
     const t = tasks.find(x => x.uuid === uuid);
     if(!t) return;
@@ -376,7 +739,10 @@ function getTaskTooltip(t) {
         ["ID", t.id], ["Description", t.description], ["Status", t.status],
         ["Scheduled", t.scheduled ? parseD(t.scheduled).toLocaleString() : null],
         ["Due", t.due ? parseD(t.due).toLocaleString() : null],
-        ["Duration", t.duration], ["Priority", t.priority]
+        ["Duration", t.duration],
+        ["Priority", t.priority],
+        ["Anchor", t.anchor ? t.anchor : null], ["CP", t.cp ? t.cp : null],
+        ["Tags", t.tags]
     ];
     return rows.filter(r => r[1]).map(r => `<div class="tt-row"><span class="tt-label">${r[0]}:</span><span class="tt-val">${r[1]}</span></div>`).join('');
 }
@@ -419,11 +785,16 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("-o","--output", default="tw-calendar.html")
     parser.add_argument("--filter", default="(status:pending or status:waiting)")
+    parser.add_argument("--days", type=int, default=60,
+                        help="Fenêtre de génération des récurrences en jours (défaut: 60)")
     args = parser.parse_args()
 
     tasks = load_from_stdin()
     if tasks is None:
         tasks = load_tasks(args.filter)
+
+    # Expansion des récurrences (cp: et anchor:) côté Python
+    tasks = expand_recurrences(tasks, window_days=args.days)
 
     html = generate_html(tasks)
     Path(args.output).write_text(html, encoding="utf-8")
