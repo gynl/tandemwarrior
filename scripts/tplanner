@@ -454,9 +454,11 @@ body{font-family:'Segoe UI',sans-serif;background:#12121e;color:#e0e0e0;height:1
 <body>
 <div id="hdr">
   <h1>📅 Task Calendar</h1>
-  <button onclick="nav(-1)">◀ Semaine</button>
+  <button onclick="nav(-7)">◀◀ Semaine</button>
+  <button onclick="nav(-1)">◀ Jour</button>
   <button onclick="goToday()">Aujourd'hui</button>
-  <button onclick="nav(1)">Semaine ▶</button>
+  <button onclick="nav(1)">Jour ▶</button>
+  <button onclick="nav(7)">Semaine ▶▶</button>
   <label style="margin-left: auto; margin-right: 15px; font-size: 0.8rem; display: flex; align-items: center; gap:8px;
   cursor: pointer; color: #4fc3f7;">
     <input type="checkbox" id="show-nautical" checked onchange="render()" style="cursor: pointer;">
