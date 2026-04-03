@@ -21,16 +21,11 @@ def load_tasks(filter_expr=None):
         return []
 
 def load_from_stdin():
-    """Lit les données JSON depuis le standard input (pipe)."""
-    if sys.stdin.isatty():
-        return None
+    if sys.stdin.isatty(): return None
     raw = sys.stdin.read().strip()
-    if not raw:
-        return None
-    try:
-        return json.loads(raw)
-    except json.JSONDecodeError:
-        return None
+    if not raw: return None
+    try: return json.loads(raw)
+    except: return None
 
 # ─────────────────────────────────────────────────────────────
 # 2. HTML TEMPLATE
@@ -49,7 +44,7 @@ body{font-family:'Segoe UI',sans-serif;background:#12121e;color:#e0e0e0;height:1
 #hdr button{background:#0f3460;color:#cdd;border:1px solid #2a4a7f;border-radius:6px;padding:4px 10px;cursor:pointer}
 #hdr button:hover{background:#e94560;color:#fff}
 #main{display:flex;flex:1;overflow:hidden}
-#backlog{width:220px;background:#16213e;border-right:2px solid #0f3460;display:flex;flex-direction:column}
+#backlog{width:250px;background:#16213e;border-right:2px solid #0f3460;display:flex;flex-direction:column}
 #bl-hdr{padding:10px;font-size:.8rem;font-weight:bold;color:#e94560;background:#0f1f3a}
 #bl-items{flex:1;overflow-y:auto;padding:8px;display:flex;flex-direction:column;gap:6px}
 .bl-task{border-radius:5px;padding:8px;font-size:.75rem;cursor:grab;border-left:4px solid;background:rgba(255,255,255,0.05)}
@@ -65,28 +60,26 @@ body{font-family:'Segoe UI',sans-serif;background:#12121e;color:#e0e0e0;height:1
 .day-col.drag-over{background:rgba(233,69,96,0.1)}
 .hl{position:absolute;left:0;right:0;border-top:1px solid #1c2a3c;pointer-events:none}
 
-/* Indicateurs Tâches */
 .tb{position:absolute;border-radius:4px;padding:4px;font-size:.7rem;overflow:hidden;cursor:grab;z-index:2;width:92%;left:4%}
-.tb-id{font-weight:bold;opacity:0.8}
 .anchor-sch { border-top: 3px solid #4fc3f7 !important; border-left: 1px solid #4fc3f7; }
 .anchor-due { border-bottom: 3px solid #e94560 !important; border-left: 1px solid #e94560; }
+.anchor-both { border-top: 3px solid #4fc3f7 !important; border-bottom: 3px solid #e94560 !important; border-left: 1px solid #4fc3f7; }
 
-.resize-h{position:absolute;bottom:0;left:0;right:0;height:8px;cursor:s-resize;background:rgba(255,255,255,0.05)}
+.resize-h{position:absolute;bottom:0;left:0;right:0;height:8px;cursor:s-resize;background:rgba(255,255,255,0.1)}
 .resize-h:hover{background:rgba(233,69,96,0.5)}
 
 #now-indicator { position:absolute; left:0; right:0; border-top:2px solid #f6c90e; z-index:5; pointer-events:none; }
 #now-indicator::after { content:"NOW"; position:absolute; right:0; top:-10px; font-size:0.6rem; color:#f6c90e; background:#12121e; padding:0 4px; }
-.deadline-line { position:absolute; left:0; right:0; border-top:1.5px dashed #e94560; z-index:4; font-size:0.6rem; color:#e94560; padding-left:2px; pointer-events:none; opacity:0.7; }
 
-/* Panneau latéral et Toast */
+.deadline-line { position:absolute; left:0; right:0; border-top:2px dashed #e94560; z-index:10; font-size:0.6rem; color:#e94560; padding-left:2px; cursor:ns-resize; font-weight:bold; }
+
 #cmd-panel{width:280px;background:#16213e;border-left:2px solid #0f3460;display:flex;flex-direction:column}
 #cmd-list{flex:1;overflow-y:auto;padding:10px}
-.cmd-item{background:#0d1a2e;border:1px solid #1e3050;padding:8px;margin-bottom:8px;border-radius:4px;font-family:monospace;font-size:0.75rem;color:#a8d8a8;position:relative}
+.cmd-item{background:#0d1a2e;border:1px solid #1e3050;padding:8px;margin-bottom:8px;border-radius:4px;font-family:monospace;font-size:0.75rem;color:#a8d8a8}
 .copy-btn { background:#0f3460; color:#00ffcc; border:1px solid #00ffcc; border-radius:4px; padding:2px 6px; font-size:0.6rem; cursor:pointer; float:right; }
 #copy-all-btn { width:90%; background:#e94560; color:white; border:none; padding:8px; margin:10px auto; border-radius:4px; cursor:pointer; font-weight:bold; }
 .toast { position:fixed; bottom:20px; right:20px; background:#00ffcc; color:#12121e; padding:10px 20px; border-radius:5px; font-weight:bold; z-index:1000; display:none; }
 
-/* Tooltip */
 #tooltip { position:fixed; display:none; background:#1a1a2e; color:#e0e0e0; border:1px solid #4fc3f7; padding:10px; border-radius:6px; font-size:0.75rem; z-index:1000; pointer-events:none; box-shadow:0 4px 15px rgba(0,0,0,0.5); max-width:300px; line-height:1.4; }
 .tt-label { color:#4fc3f7; font-weight:bold; margin-right:5px; }
 .tt-val { color:#fff; }
@@ -103,7 +96,7 @@ body{font-family:'Segoe UI',sans-serif;background:#12121e;color:#e0e0e0;height:1
   <button onclick="nav(7)">Semaine ▶</button>
 </div>
 <div id="main">
-  <div id="backlog"><div id="bl-hdr">BACKLOG</div><div id="bl-items"></div></div>
+  <div id="backlog"><div id="bl-hdr">BACKLOG (OVERDUE / UNPLANNED)</div><div id="bl-items"></div></div>
   <div id="cal-wrap">
     <div id="cal-hdr"><div style="width:50px"></div></div>
     <div id="cal-body">
@@ -144,14 +137,13 @@ function getDurationMs(t){
         const m = t.duration.match(/PT(?:(\d+)H)?(?:(\d+)M)?/);
         if(m) return ((parseInt(m[1]||0)*60) + parseInt(m[2]||0)) * 60000;
     }
-    return 300000; // 5min par défaut
+    return 300000;
 }
 
 function render(){
     const now = new Date();
     const start = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate() + offsetDays));
 
-    // Header
     const hdr = document.getElementById('cal-hdr');
     hdr.innerHTML = '<div style="width:50px"></div>';
     const days = [];
@@ -164,14 +156,12 @@ function render(){
         hdr.appendChild(div);
     }
 
-    // Time gutter
     const tg = document.getElementById('tg'); tg.innerHTML = '';
     for(let i=0; i<=24; i++) {
         const l = document.createElement('div'); l.className = 'tl'; l.style.top = (i * HOUR_PX) + 'px';
         l.textContent = i + ':00'; tg.appendChild(l);
     }
 
-    // Grid
     const grid = document.getElementById('days-grid');
     grid.querySelectorAll('.day-col').forEach(e => e.remove());
 
@@ -183,12 +173,10 @@ function render(){
             const hl = document.createElement('div'); hl.className='hl'; hl.style.top=(h*HOUR_PX)+'px'; col.appendChild(hl);
         }
 
-        // Indicateur Maintenant
         if(day.toDateString() === new Date().toDateString()){
-            const n = new Date();
             const nowLine = document.createElement('div');
             nowLine.id = 'now-indicator';
-            nowLine.style.top = ((n.getHours()*60 + n.getMinutes()) * (HOUR_PX/60)) + 'px';
+            nowLine.style.top = ((now.getHours()*60 + now.getMinutes()) * (HOUR_PX/60)) + 'px';
             col.appendChild(nowLine);
         }
 
@@ -201,40 +189,64 @@ function render(){
             const due = parseD(t.due);
             const durMs = getDurationMs(t);
 
-            // Cas 1 : Deadline visuelle (ligne rouge) si sch existe aussi
-            if (sch && due && sch.getUTCDate() === day.getUTCDate()) {
-                renderDeadline(t, col, due);
-            }
+            // Ne s'affiche au calendrier QUE si futur planifié
+            const isVisibleSch = sch && sch.getUTCDate() === day.getUTCDate() && sch >= now;
+            const isVisibleDueOnly = !sch && due && due.getUTCDate() === day.getUTCDate() && due >= now;
 
-            // Cas 2 : Placement du bloc
-            if(sch && sch.getUTCDate() === day.getUTCDate()){
-                renderTask(t, col, sch, "sch");
-            } else if(!sch && due && due.getUTCDate() === day.getUTCDate()){
-                const startFromDue = new Date(due.getTime() - durMs);
-                renderTask(t, col, startFromDue, "due");
+            if(isVisibleSch || isVisibleDueOnly){
+                // Deadline check
+                let showDeadlineLine = false;
+                let anchorClass = "anchor-sch";
+
+                if (sch && due) {
+                    const endSch = new Date(sch.getTime() + durMs);
+                    // Comparaison à 1 min près pour éviter les flottants
+                    const diff = Math.abs(endSch.getTime() - due.getTime());
+                    if (diff < 60000) {
+                        anchorClass = "anchor-both";
+                    } else if (due.getUTCDate() === day.getUTCDate()) {
+                        showDeadlineLine = true;
+                    }
+                } else if (!sch) {
+                    anchorClass = "anchor-due";
+                }
+
+                if (showDeadlineLine) renderDeadline(t, col, due);
+
+                const startPos = isVisibleSch ? sch : new Date(due.getTime() - durMs);
+                renderTask(t, col, startPos, anchorClass);
             }
         });
         grid.appendChild(col);
     });
 
-    // Backlog
+    // Rendu Backlog : sch < now OU (pas de sch ET due < now) OU aucune date
     const bl = document.getElementById('bl-items'); bl.innerHTML = '';
-    tasks.filter(t => !t.scheduled && t.status === 'pending').forEach(t => {
-        const div = document.createElement('div');
-        div.className = 'bl-task';
-        div.style.borderColor = t.priority === 'H' ? '#e94560' : '#4a6080';
-        div.draggable = true;
-        div.onmousemove = e => showTooltip(e, t);
-        div.onmouseleave = hideTooltip;
-        div.innerHTML = `<div class="tb-id">#${t.id || t.uuid.slice(0,4)}</div>${t.description}`;
-        div.ondragstart = e => { e.dataTransfer.setData('text/plain', t.uuid); };
-        bl.appendChild(div);
+    tasks.filter(t => t.status === 'pending' || t.status === 'waiting').forEach(t => {
+        const sch = parseD(t.scheduled);
+        const due = parseD(t.due);
+
+        const isOverdueSch = sch && sch < now;
+        const isOverdueDue = !sch && due && due < now;
+        const isNoDate = !sch && !due;
+
+        if (isOverdueSch || isOverdueDue || isNoDate) {
+            const div = document.createElement('div');
+            div.className = 'bl-task';
+            div.style.borderColor = (isOverdueSch || isOverdueDue) ? '#e94560' : '#4fc3f7';
+            div.draggable = true;
+            div.onmousemove = e => showTooltip(e, t);
+            div.onmouseleave = hideTooltip;
+            div.innerHTML = `<div class="tb-id">#${t.id || t.uuid.slice(0,4)}</div>${t.description}${ (isOverdueSch || isOverdueDue) ? ' <span style="color:#e94560; font-weight:bold;">[RETARD]</span>' : ''}`;
+            div.ondragstart = e => { e.dataTransfer.setData('task-uuid', t.uuid); e.dataTransfer.setData('type', 'task'); };
+            bl.appendChild(div);
+        }
     });
 }
 
-function renderTask(t, col, start, type){
+function renderTask(t, col, start, className){
     const div = document.createElement('div');
-    div.className = 'tb ' + (type === "sch" ? "anchor-sch" : "anchor-due");
+    div.className = 'tb ' + className;
     const durMs = getDurationMs(t);
     const startMin = (start.getUTCHours() * 60) + start.getUTCMinutes();
 
@@ -246,13 +258,15 @@ function renderTask(t, col, start, type){
 
     div.onmousemove = e => showTooltip(e, t);
     div.onmouseleave = hideTooltip;
-    div.ondragstart = e => { e.dataTransfer.setData('text/plain', t.uuid); };
+    div.ondragstart = e => {
+        e.dataTransfer.setData('task-uuid', t.uuid);
+        e.dataTransfer.setData('type', 'task');
+    };
 
     const handle = document.createElement('div');
     handle.className = 'resize-h';
     handle.onmousedown = e => initResize(e, t, div);
     div.appendChild(handle);
-
     col.appendChild(div);
 }
 
@@ -262,6 +276,11 @@ function renderDeadline(t, col, due){
     l.className = 'deadline-line';
     l.style.top = (min * (HOUR_PX/60)) + 'px';
     l.textContent = `DL #${t.id || t.uuid.slice(0,4)}`;
+    l.draggable = true;
+    l.ondragstart = e => {
+        e.dataTransfer.setData('task-uuid', t.uuid);
+        e.dataTransfer.setData('type', 'deadline');
+    };
     col.appendChild(l);
 }
 
@@ -269,56 +288,65 @@ function initResize(e, task, el) {
     e.preventDefault(); e.stopPropagation();
     const startY = e.clientY;
     const startH = el.offsetHeight;
-    const oldDurMs = getDurationMs(task);
-
     function doResize(ev) {
-        const deltaY = ev.clientY - startY;
-        el.style.height = Math.max(10, startH + deltaY) + 'px';
+        el.style.height = Math.max(10, startH + (ev.clientY - startY)) + 'px';
     }
     function stopResize() {
         window.removeEventListener('mousemove', doResize);
         window.removeEventListener('mouseup', stopResize);
         const newDurMs = Math.round((el.offsetHeight / HOUR_PX) * 60 / SNAP_MIN) * SNAP_MIN * 60000;
-        applyResizeLogic(task, newDurMs, oldDurMs);
+        const durMin = Math.round(newDurMs / 60000);
+        const durStr = `PT${Math.floor(durMin/60)}H${durMin%60}M`;
+        task.duration = durStr;
+        addCmd(`task ${task.uuid.slice(0,8)} mod dur:${durStr}`);
+        render();
     }
     window.addEventListener('mousemove', doResize);
     window.addEventListener('mouseup', stopResize);
 }
 
-function applyResizeLogic(task, newDurMs, oldDurMs) {
-    const uuid = task.uuid.slice(0, 8);
-    const durMin = Math.round(newDurMs / 60000);
-    const durStr = `PT${Math.floor(durMin/60)}H${durMin%60}M`;
-    const diffMin = Math.round((newDurMs - oldDurMs) / 60000);
-
-    let cmd = `task ${uuid} mod dur:${durStr}`;
-    task.duration = durStr;
-
-    if (task.scheduled) {
-        cmd += ` sch:sch-${diffMin}min`;
-        const s = parseD(task.scheduled);
-        task.scheduled = toTWDate(new Date(s.getTime() - (diffMin * 60000)));
-    } else if (task.due) {
-        cmd += ` due:due+${diffMin}min`;
-        const d = parseD(task.due);
-        task.due = toTWDate(new Date(d.getTime() + (diffMin * 60000)));
-    }
-    addCmd(cmd); render();
-}
-
 function handleDrop(e, day){
     e.preventDefault(); hideGhost();
-    const uuid = e.dataTransfer.getData('text/plain');
+    const uuid = e.dataTransfer.getData('task-uuid');
+    const dragType = e.dataTransfer.getData('type');
     const rect = e.currentTarget.getBoundingClientRect();
     const min = Math.round((e.clientY - rect.top) / (HOUR_PX/60) / SNAP_MIN) * SNAP_MIN;
-    const newDate = new Date(day); newDate.setUTCHours(Math.floor(min/60), min%60, 0);
-
+    const newDate = new Date(day);
+    newDate.setUTCHours(Math.floor(min/60), min%60, 0);
+    const twDate = toTWDate(newDate);
     const t = tasks.find(x => x.uuid === uuid);
-    if(t) {
-        t.scheduled = toTWDate(newDate);
-        addCmd(`task ${t.uuid.slice(0,8)} mod sched:${t.scheduled}`);
-        render();
+    if(!t) return;
+
+    if (dragType === 'deadline') {
+        t.due = twDate;
+        addCmd(`task ${t.uuid.slice(0,8)} mod due:${twDate}`);
+    } else {
+        const now = new Date();
+        const sch = parseD(t.scheduled);
+        const due = parseD(t.due);
+
+        // Si tâche venant du backlog (overdue ou pas de date)
+        if (!sch || sch < now || (!sch && due && due < now)) {
+            const useSch = confirm("Ancrage : 'Scheduled' (OK / Bleu) ou 'Due' (Annuler / Rouge) ?");
+            if (useSch) {
+                t.scheduled = twDate;
+                addCmd(`task ${t.uuid.slice(0,8)} mod sched:${twDate}`);
+            } else {
+                t.due = twDate;
+                t.scheduled = null;
+                addCmd(`task ${t.uuid.slice(0,8)} mod due:${twDate}`);
+            }
+        } else {
+            if (t.scheduled) {
+                t.scheduled = twDate;
+                addCmd(`task ${t.uuid.slice(0,8)} mod sched:${twDate}`);
+            } else {
+                t.due = twDate;
+                addCmd(`task ${t.uuid.slice(0,8)} mod due:${twDate}`);
+            }
+        }
     }
+    render();
 }
 
 function addCmd(txt){
@@ -344,15 +372,11 @@ function showToast(m) {
 }
 
 function getTaskTooltip(t) {
-    const filter = ["BLOCKING", "OVERDUE", "PENDING", "UNBLOCKED"];
-    const vTags = (t.tags || []).filter(tag => filter.includes(tag.toUpperCase()));
     const rows = [
         ["ID", t.id], ["Description", t.description], ["Status", t.status],
         ["Scheduled", t.scheduled ? parseD(t.scheduled).toLocaleString() : null],
         ["Due", t.due ? parseD(t.due).toLocaleString() : null],
-        ["Tags", t.tags ? t.tags.join(', ') : null],
-        ["Virtual Tags", vTags.join(', ')], ["UUID", t.uuid.slice(0, 8)],
-        ["Urgency", t.urgency], ["Duration", t.duration], ["Priority", t.priority]
+        ["Duration", t.duration], ["Priority", t.priority]
     ];
     return rows.filter(r => r[1]).map(r => `<div class="tt-row"><span class="tt-label">${r[0]}:</span><span class="tt-val">${r[1]}</span></div>`).join('');
 }
@@ -394,15 +418,12 @@ def main():
     import argparse
     parser = argparse.ArgumentParser()
     parser.add_argument("-o","--output", default="tw-calendar.html")
-    parser.add_argument("--filter", default="status:pending")
+    parser.add_argument("--filter", default="(status:pending or status:waiting)")
     args = parser.parse_args()
 
     tasks = load_from_stdin()
     if tasks is None:
         tasks = load_tasks(args.filter)
-        print(f"Chargement via task export (Filtre: {args.filter})")
-    else:
-        print(f"Chargement depuis le pipe ({len(tasks)} tâches)")
 
     html = generate_html(tasks)
     Path(args.output).write_text(html, encoding="utf-8")
