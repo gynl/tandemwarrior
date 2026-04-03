@@ -310,12 +310,9 @@ def expand_recurrences(tasks, window_days=60):
             if not cp or not due_base:
                 continue
 
-            # Trouver la première occurrence dans la fenêtre
+            # Trouver la première occurrence dans la fenêtre, sans jamais
+            # remonter avant la tâche mère (due_base est l'occurrence de référence)
             cur_due = due_base
-            # Reculer jusqu'avant win_start
-            while cur_due - cp >= win_start - timedelta(days=365):
-                cur_due -= cp
-            # Avancer jusqu'à win_start
             while cur_due < win_start:
                 cur_due += cp
 
@@ -330,8 +327,12 @@ def expand_recurrences(tasks, window_days=60):
 
         # ── CAS 2 : anchor: (avec ou sans cp) ───────────────
         # L'anchor donne les dates d'occurrence (la due).
-        occurrences = anchor_dates(anchor, due_base or sch_base, win_start, win_end)
+        # On n'inclut pas d'occurrences antérieures à la tâche mère.
+        ref_base = due_base or sch_base
+        occurrences = anchor_dates(anchor, ref_base, win_start, win_end)
         for occ_due in occurrences:
+            if ref_base and occ_due < ref_base:
+                continue
             virt = _make_virtual(task, due=occ_due, dur=dur)
             uid = virt['uuid']
             if uid not in seen_uuids:
@@ -425,6 +426,7 @@ body{font-family:'Segoe UI',sans-serif;background:#12121e;color:#e0e0e0;height:1
 .anchor-sch { border-top: 3px solid #4fc3f7 !important; border-left: 1px solid #4fc3f7; }
 .anchor-due { border-bottom: 3px solid #e94560 !important; border-left: 1px solid #e94560; }
 .anchor-both { border-top: 3px solid #4fc3f7 !important; border-bottom: 3px solid #e94560 !important; border-left: 1px solid #4fc3f7; }
+.virtual { outline: 1px dashed rgba(255,255,255,0.25); opacity: 0.75; }
 
 .resize-h{position:absolute;bottom:0;left:0;right:0;height:8px;cursor:s-resize;background:rgba(255,255,255,0.1)}
 .resize-h:hover{background:rgba(233,69,96,0.5)}
@@ -452,9 +454,14 @@ body{font-family:'Segoe UI',sans-serif;background:#12121e;color:#e0e0e0;height:1
 <body>
 <div id="hdr">
   <h1>📅 Task Calendar</h1>
-  <button onclick="nav(-7)">◀ Semaine</button>
+  <button onclick="nav(-1)">◀ Semaine</button>
   <button onclick="goToday()">Aujourd'hui</button>
-  <button onclick="nav(7)">Semaine ▶</button>
+  <button onclick="nav(1)">Semaine ▶</button>
+  <label style="margin-left: auto; margin-right: 15px; font-size: 0.8rem; display: flex; align-items: center; gap:8px;
+  cursor: pointer; color: #4fc3f7;">
+    <input type="checkbox" id="show-nautical" checked onchange="render()" style="cursor: pointer;">
+    Récurrences
+  </label>
 </div>
 <div id="main">
   <div id="backlog"><div id="bl-hdr">BACKLOG (OVERDUE / UNPLANNED)</div><div id="bl-items"></div></div>
@@ -546,6 +553,11 @@ function render(){
         col.ondrop = e => handleDrop(e, day);
 
         tasks.forEach(t => {
+            const showNautical = document.getElementById('show-nautical').checked;
+            // Si la tâche est une récurrence (cp ou anchor) et que le switch est décoché, on l'ignore
+            if (!showNautical && (t.cp || t.anchor)) {
+                return;
+            }
             const sch = parseD(t.scheduled);
             const due = parseD(t.due);
             const durMs = getDurationMs(t);
@@ -599,7 +611,7 @@ function render(){
             div.draggable = true;
             div.onmousemove = e => showTooltip(e, t);
             div.onmouseleave = hideTooltip;
-            div.innerHTML = `<div class="tb-id">#${t.id || t.uuid.slice(0,4)}</div>${t.description}${ (isOverdueSch || isOverdueDue) ? ' <span style="color:#e94560; font-weight:bold;">[RETARD]</span>' : ''}`;
+            div.innerHTML = `<div class="tb-id">#${t.id || t.uuid.slice(0,8)}</div>${t.description}${ (isOverdueSch || isOverdueDue) ? ' <span style="color:#e94560; font-weight:bold;">[RETARD]</span>' : ''}`;
             div.ondragstart = e => { e.dataTransfer.setData('task-uuid', t.uuid); e.dataTransfer.setData('type', 'task'); };
             bl.appendChild(div);
         }
@@ -608,7 +620,7 @@ function render(){
 
 function renderTask(t, col, start, className){
     const div = document.createElement('div');
-    div.className = 'tb ' + className;
+    div.className = 'tb ' + className + (t._virtual ? ' virtual' : '');
     const durMs = getDurationMs(t);
     const startMin = (start.getHours() * 60) + start.getMinutes();
 
@@ -616,7 +628,7 @@ function renderTask(t, col, start, className){
     div.style.height = ((durMs / 60000) * (HOUR_PX/60)) + 'px';
     div.style.background = 'rgba(15, 52, 96, 0.85)';
     div.draggable = true;
-    div.innerHTML = `<div class="tb-id">#${t.id || t.uuid.slice(0,4)}</div>${t.description}`;
+    div.innerHTML = `<div class="tb-id">#${t.id || t.uuid.slice(0,8)}</div>${t.description}`;
 
     div.onmousemove = e => showTooltip(e, t);
     div.onmouseleave = hideTooltip;
@@ -637,7 +649,7 @@ function renderDeadline(t, col, due){
     const l = document.createElement('div');
     l.className = 'deadline-line';
     l.style.top = (min * (HOUR_PX/60)) + 'px';
-    l.textContent = `DL #${t.id || t.uuid.slice(0,4)}`;
+    l.textContent = `DL #${t.id || t.uuid.slice(0,8)}`;
     l.draggable = true;
     l.ondragstart = e => {
         e.dataTransfer.setData('task-uuid', t.uuid);
@@ -783,7 +795,7 @@ def generate_html(tasks):
 def main():
     import argparse
     parser = argparse.ArgumentParser()
-    parser.add_argument("-o","--output", default="tw-calendar.html")
+    parser.add_argument("-o","--output", default="tw-planner.html")
     parser.add_argument("--filter", default="(status:pending or status:waiting)")
     parser.add_argument("--days", type=int, default=60,
                         help="Fenêtre de génération des récurrences en jours (défaut: 60)")
