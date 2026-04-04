@@ -569,8 +569,16 @@ function render(){
             const isVisibleSch = sch && sch.toLocaleDateString() === day.toLocaleDateString() && sch >= now;
             const isVisibleDueOnly = !sch && due && due.toLocaleDateString() === day.toLocaleDateString() && due >= now;
 
-            if(isVisibleSch || isVisibleDueOnly){
-                // Deadline check
+            // Deadline orpheline : sch sur un autre jour, due tombe aujourd'hui
+            if (sch && due && !isVisibleSch && !isVisibleDueOnly) {
+                const endSch = new Date(sch.getTime() + durMs);
+                const diff = Math.abs(endSch.getTime() - due.getTime());
+                if (diff >= 60000 && due.toLocaleDateString() === day.toLocaleDateString() && due >= now) {
+                    renderDeadline(t, col, due);
+                }
+            }
+
+            if(isVisibleSch || isVisibleDueOnly){                // Deadline check
                 let showDeadlineLine = false;
                 let anchorClass = "anchor-sch";
 
@@ -581,8 +589,11 @@ function render(){
                     if (diff < 60000) {
                         anchorClass = "anchor-both";
                     } else if (due.toLocaleDateString() === day.toLocaleDateString()) {
+                        // due tombe ce jour-ci → on affiche la ligne dans cette colonne
                         showDeadlineLine = true;
                     }
+                    // si due est sur un autre jour, la ligne sera rendue
+                    // quand la boucle passera sur ce jour-là
                 } else if (!sch) {
                     anchorClass = "anchor-due";
                 }
