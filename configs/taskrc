@@ -124,8 +124,8 @@ uda.chainID.type=string
 uda.chainID.label=ChainID
 #
 hooks=1
-report.waiting.columns=id,start.active,entry.age,depends.indicator,priority,project,tags,cp,anchor,wait,wait.remaining,scheduled,due,until,description
-report.waiting.labels=ID,A,Age,D,P,Project,Tags,cp,anchor,Wait,Remaining,Sched,Due,Until,Description
+report.waiting.columns=id,start.active,entry.age,depends.indicator,priority,project,tags,cp,anchor,wait,wait.remaining,scheduled,due,until,sum,description
+report.waiting.labels=ID,A,Age,D,P,Project,Tags,cp,anchor,Wait,Remaining,Sched,Due,Until,Sum,Description
 report.all.labels=ID,St,UUID,A,Age,Done,D,P,Project,Tags,cp,anchor,Wait,Sch,Due,Until,Description
 report.long.columns=id,start.active,entry,modified.age,depends,priority,project,tags,cp,anchor,wait.remaining,scheduled,due,until,description
 report.long.labels=ID,A,Created,Mod,Deps,P,Project,Tags,cp,Anchor,Wait,Sched,Due,Until,Description

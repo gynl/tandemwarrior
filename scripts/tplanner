@@ -305,24 +305,28 @@ def expand_recurrences(tasks, window_days=60):
 
         # ── CAS 1 : cp: seul (pas d'anchor) ─────────────────
         # On génère des occurrences espacées de cp à partir de due_base
+        # Fallback sur sch_base si pas de due (tâches avec seulement scheduled)
         if has_cp and not has_anchor:
             cp = _parse_duration(cp_str)
-            if not cp or not due_base:
+            anchor_base = due_base or sch_base
+            if not cp or not anchor_base:
                 continue
 
             # Trouver la première occurrence dans la fenêtre, sans jamais
-            # remonter avant la tâche mère (due_base est l'occurrence de référence)
-            cur_due = due_base
-            while cur_due < win_start:
-                cur_due += cp
+            # remonter avant la tâche mère
+            cur = anchor_base
+            while cur < win_start:
+                cur += cp
 
-            while cur_due <= win_end:
-                virt = _make_virtual(task, due=cur_due, dur=dur)
-                uid = virt['uuid']
-                if uid not in seen_uuids:
-                    seen_uuids.add(uid)
-                    result.append(virt)
-                cur_due += cp
+            while cur <= win_end:
+                # Sauter l'occurrence qui coïncide exactement avec la tâche mère
+                if cur != anchor_base:
+                    virt = _make_virtual(task, due=cur, dur=dur)
+                    uid = virt['uuid']
+                    if uid not in seen_uuids:
+                        seen_uuids.add(uid)
+                        result.append(virt)
+                cur += cp
             continue
 
         # ── CAS 2 : anchor: (avec ou sans cp) ───────────────
@@ -355,12 +359,12 @@ def _parse_tw_date_str(s):
 
 def _make_virtual(base_task, due, dur):
     """
-    Crée une copie de base_task avec la nouvelle due et un uuid dérivé.
-    L'uuid est basé sur uuid_base + date pour l'unicité.
-    Le scheduled est recalculé si la tâche originale avait scheduled + due.
+    Crée une copie de base_task avec la nouvelle date et un uuid dérivé.
+    - Si la mère a due+scheduled : recalcule les deux.
+    - Si la mère a seulement scheduled : met la date dans scheduled (pas due).
+    - Si la mère a seulement due : met la date dans due.
     """
     base_uuid = base_task['uuid']
-    # Suffixe court basé sur la date de l'occurrence
     date_key = due.strftime("%Y%m%d%H%M")
     virt_uuid = base_uuid[:28] + date_key[-8:]  # 36 chars total
 
@@ -368,24 +372,27 @@ def _make_virtual(base_task, due, dur):
     virt['uuid'] = virt_uuid
     virt['id'] = 0
     virt['status'] = 'pending'
-    virt['due'] = _tw(due)
-    virt['_virtual'] = True  # marqueur interne (ignoré par le JS)
+    virt['_virtual'] = True
 
-    # Si la tâche d'origine avait scheduled ET due, on recalcule scheduled
     orig_sch = _parse_tw_date_str(base_task.get('scheduled'))
     orig_due = _parse_tw_date_str(base_task.get('due'))
-    if orig_sch and orig_due and dur:
-        # scheduled = due - duration (comme dans la tâche d'origine)
-        virt['scheduled'] = _tw(due - dur)
-    elif orig_sch and orig_due:
-        offset = orig_due - orig_sch
-        virt['scheduled'] = _tw(due - offset)
-    else:
-        # Pas de scheduled dans l'original : on n'en met pas
-        virt.pop('scheduled', None)
 
-    # Durée : on garde celle de la tâche d'origine
-    # (déjà dans virt via dict(base_task))
+    if orig_sch and orig_due:
+        # Mère avec scheduled + due : recalcule les deux
+        virt['due'] = _tw(due)
+        if dur:
+            virt['scheduled'] = _tw(due - dur)
+        else:
+            offset = orig_due - orig_sch
+            virt['scheduled'] = _tw(due - offset)
+    elif orig_sch and not orig_due:
+        # Mère avec seulement scheduled : la date va dans scheduled
+        virt['scheduled'] = _tw(due)
+        virt.pop('due', None)
+    else:
+        # Mère avec seulement due (ou rien) : la date va dans due
+        virt['due'] = _tw(due)
+        virt.pop('scheduled', None)
 
     return virt
 
@@ -554,56 +561,97 @@ function render(){
         col.ondragleave = () => { col.classList.remove('drag-over'); hideGhost(); };
         col.ondrop = e => handleDrop(e, day);
 
+        // ── Phase 1 : collecter blocs et deadlines ───────────
+        const blockItems = [];    // { t, startMin, endMin, anchorClass, startPos }
+        const deadlineItems = []; // { t, min }
+
         tasks.forEach(t => {
             const showNautical = document.getElementById('show-nautical').checked;
-            // Si la tâche est une récurrence (cp ou anchor) et que le switch est décoché, on l'ignore
-            if (!showNautical && (t.cp || t.anchor)) {
-                return;
-            }
+            if (!showNautical && (t.cp || t.anchor)) return;
+
             const sch = parseD(t.scheduled);
             const due = parseD(t.due);
             const durMs = getDurationMs(t);
 
-            // Ne s'affiche au calendrier QUE si futur planifié
-            // On compare les dates locales (le calendrier affiche l'heure locale)
-            const isVisibleSch = sch && sch.toLocaleDateString() === day.toLocaleDateString() && sch >= now;
-            const isVisibleDueOnly = !sch && due && due.toLocaleDateString() === day.toLocaleDateString() && due >= now;
+            // Virtuelles (cp:/anchor:) : afficher sur le bon jour sans contrainte >= now
+            const sameDay = d => d && d.toLocaleDateString() === day.toLocaleDateString();
+            const isVisibleSch = sch && sameDay(sch) && (t._virtual || sch >= now);
+            const isVisibleDueOnly = !sch && due && sameDay(due) && (t._virtual || due >= now);
 
-            // Deadline orpheline : sch sur un autre jour, due tombe aujourd'hui
+            // Deadline orpheline (sch ailleurs, due aujourd'hui)
             if (sch && due && !isVisibleSch && !isVisibleDueOnly) {
                 const endSch = new Date(sch.getTime() + durMs);
                 const diff = Math.abs(endSch.getTime() - due.getTime());
-                if (diff >= 60000 && due.toLocaleDateString() === day.toLocaleDateString() && due >= now) {
-                    renderDeadline(t, col, due);
+                if (diff >= 60000 && sameDay(due) && (t._virtual || due >= now)) {
+                    deadlineItems.push({ t, min: due.getHours() * 60 + due.getMinutes() });
                 }
             }
 
-            if(isVisibleSch || isVisibleDueOnly){                // Deadline check
+            if (isVisibleSch || isVisibleDueOnly) {
                 let showDeadlineLine = false;
                 let anchorClass = "anchor-sch";
 
                 if (sch && due) {
                     const endSch = new Date(sch.getTime() + durMs);
-                    // Comparaison à 1 min près pour éviter les flottants
                     const diff = Math.abs(endSch.getTime() - due.getTime());
                     if (diff < 60000) {
                         anchorClass = "anchor-both";
-                    } else if (due.toLocaleDateString() === day.toLocaleDateString()) {
-                        // due tombe ce jour-ci → on affiche la ligne dans cette colonne
+                    } else if (sameDay(due)) {
                         showDeadlineLine = true;
                     }
-                    // si due est sur un autre jour, la ligne sera rendue
-                    // quand la boucle passera sur ce jour-là
                 } else if (!sch) {
                     anchorClass = "anchor-due";
                 }
 
-                if (showDeadlineLine) renderDeadline(t, col, due);
+                if (showDeadlineLine) {
+                    deadlineItems.push({ t, min: due.getHours() * 60 + due.getMinutes() });
+                }
 
                 const startPos = isVisibleSch ? sch : new Date(due.getTime() - durMs);
-                renderTask(t, col, startPos, anchorClass);
+                const startMin = startPos.getHours() * 60 + startPos.getMinutes();
+                const endMin   = startMin + Math.round(durMs / 60000);
+                blockItems.push({ t, startMin, endMin, anchorClass, startPos });
             }
         });
+
+        // ── Phase 2 : disposition en cascade des blocs ───────
+        blockItems.sort((a, b) => a.startMin - b.startMin);
+
+        const CASCADE_OFFSET = 18; // px de décalage par niveau
+        const BASE_LEFT = 4;       // % left de base
+
+        // Attribuer un niveau (colonne de cascade) à chaque bloc
+        const levels = new Array(blockItems.length).fill(0);
+        for (let i = 0; i < blockItems.length; i++) {
+            const used = new Set();
+            for (let j = 0; j < i; j++) {
+                if (blockItems[j].endMin > blockItems[i].startMin) used.add(levels[j]);
+            }
+            let lvl = 0;
+            while (used.has(lvl)) lvl++;
+            levels[i] = lvl;
+        }
+
+        blockItems.forEach((item, i) => {
+            const lvl = levels[i];
+            const hasOverlap = blockItems.some((other, j) =>
+                j !== i && other.startMin < item.endMin && other.endMin > item.startMin
+            );
+            // Blocs seuls : pleine largeur. En chevauchement : réduit + décalé.
+            const w = hasOverlap ? Math.max(40, 92 - lvl * CASCADE_OFFSET) + '%' : '92%';
+            const l = hasOverlap ? (BASE_LEFT + lvl * CASCADE_OFFSET) + '%' : BASE_LEFT + '%';
+            const z = 2 + lvl;
+            renderTask(item.t, col, item.startPos, item.anchorClass, { width: w, left: l, zIndex: z });
+        });
+
+        // ── Phase 3 : deadlines groupées par minute ───────────
+        const dlByMin = new Map();
+        deadlineItems.forEach(({ t, min }) => {
+            if (!dlByMin.has(min)) dlByMin.set(min, []);
+            dlByMin.get(min).push(t);
+        });
+        dlByMin.forEach((ts, min) => renderDeadlineGroup(ts, col, min));
+
         grid.appendChild(col);
     });
 
@@ -624,14 +672,19 @@ function render(){
             div.draggable = true;
             div.onmousemove = e => showTooltip(e, t);
             div.onmouseleave = hideTooltip;
-            div.innerHTML = `<div class="tb-id">#${t.id || t.uuid.slice(0,8)}</div>${t.description}${ (isOverdueSch || isOverdueDue) ? ' <span style="color:#e94560; font-weight:bold;">[RETARD]</span>' : ''}`;
+            const badge = isOverdueSch
+                ? ' <span style="color:#4fc3f7; font-weight:bold;">[READY]</span>'
+                : isOverdueDue
+                    ? ' <span style="color:#e94560; font-weight:bold;">[RETARD]</span>'
+                    : '';
+            div.innerHTML = `<div class="tb-id">#${t.id || t.uuid.slice(0,8)}</div>${t.description}${badge}`;
             div.ondragstart = e => { e.dataTransfer.setData('task-uuid', t.uuid); e.dataTransfer.setData('type', 'task'); };
             bl.appendChild(div);
         }
     });
 }
 
-function renderTask(t, col, start, className){
+function renderTask(t, col, start, className, styleOverrides = {}){
     const div = document.createElement('div');
     div.className = 'tb ' + className + (t._virtual ? ' virtual' : '');
     const durMs = getDurationMs(t);
@@ -640,6 +693,7 @@ function renderTask(t, col, start, className){
     div.style.top = (startMin * (HOUR_PX/60)) + 'px';
     div.style.height = ((durMs / 60000) * (HOUR_PX/60)) + 'px';
     div.style.background = 'rgba(15, 52, 96, 0.85)';
+    Object.assign(div.style, styleOverrides);
     div.draggable = true;
     div.innerHTML = `<div class="tb-id">#${t.id || t.uuid.slice(0,8)}</div>${t.description}`;
 
@@ -657,15 +711,16 @@ function renderTask(t, col, start, className){
     col.appendChild(div);
 }
 
-function renderDeadline(t, col, due){
-    const min = (due.getHours() * 60) + due.getMinutes();
+function renderDeadlineGroup(ts, col, min){
+    // ts = tableau de tâches partageant la même minute de deadline
     const l = document.createElement('div');
     l.className = 'deadline-line';
     l.style.top = (min * (HOUR_PX/60)) + 'px';
-    l.textContent = `DL #${t.id || t.uuid.slice(0,8)}`;
+    l.textContent = ts.map(t => `DL #${t.id || t.uuid.slice(0,8)}`).join('  ');
+    // Drag sur le premier (comportement identique à avant pour un seul)
     l.draggable = true;
     l.ondragstart = e => {
-        e.dataTransfer.setData('task-uuid', t.uuid);
+        e.dataTransfer.setData('task-uuid', ts[0].uuid);
         e.dataTransfer.setData('type', 'deadline');
     };
     col.appendChild(l);
@@ -760,16 +815,24 @@ function showToast(m) {
 }
 
 function getTaskTooltip(t) {
+    const LABEL_COLORS = { 'Due': '#e94560', 'CP': '#f6c90e', 'Anchor': '#f6c90e' };
     const rows = [
-        ["ID", t.id], ["Description", t.description], ["Status", t.status],
+        ["ID", t.id],
+        ["Description", t.description],
+        ["Status", t.status],
         ["Scheduled", t.scheduled ? parseD(t.scheduled).toLocaleString() : null],
         ["Due", t.due ? parseD(t.due).toLocaleString() : null],
+        ["🔔 Rappel", parseD(t.rappel).toLocaleString() ? t.rappel :null],
         ["Duration", t.duration],
         ["Priority", t.priority],
         ["Anchor", t.anchor ? t.anchor : null], ["CP", t.cp ? t.cp : null],
         ["Tags", t.tags]
     ];
-    return rows.filter(r => r[1]).map(r => `<div class="tt-row"><span class="tt-label">${r[0]}:</span><span class="tt-val">${r[1]}</span></div>`).join('');
+    return rows.filter(r => r[1]).map(r => {
+        const labelColor = LABEL_COLORS[r[0]] || '#4fc3f7';
+        const valStyle = r[0] === 'Description' ? 'color:#fff; font-weight:bold;' : 'color:#fff;';
+        return `<div class="tt-row"><span class="tt-label" style="color:${labelColor}">${r[0]}:</span><span class="tt-val" style="${valStyle}">${r[1]}</span></div>`;
+    }).join('');
 }
 
 function showTooltip(e, t) {
