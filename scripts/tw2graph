@@ -74,6 +74,13 @@ BLOCK_COLORS = [
     "\033[48;5;175m",  # rose pâle
     "\033[48;5;24m",   # bleu nuit
     "\033[48;5;101m",  # kaki
+    "\033[48;5;166m",  # orange terre
+    "\033[48;5;29m",   # vert mousse
+    "\033[48;5;91m",   # violet profond
+    "\033[48;5;109m",  # bleu gris
+    "\033[48;5;138m",  # beige rosé
+    "\033[48;5;30m",   # canard
+    "\033[48;5;197m",  # framboise
 ]
 
 GAP_COLOR   = "\033[48;5;240m"  # gris pour les trous dans la journée
