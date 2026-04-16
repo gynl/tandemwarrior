@@ -29,7 +29,81 @@ active_timew_ctxt_tag() {
     [[ "$tag" == --* ]] && echo "$tag"
 }
 
+# Sous-commande track
+# Usage 1 : t track <id> <HH:MM> - <HH:MM>   → timew track avec les tags de la tâche
+# Usage 2 : t track <id> @<N>                 → remplace les tags/desc de l'entrée @N par ceux de la tâche
+if [[ "$1" == "track" ]]; then
+    task_id="$2"
 
+    if [[ -z "$task_id" ]]; then
+        echo "Usage: t track <task_id> <HH:MM> - <HH:MM>"
+        echo "       t track <task_id> @<interval_id>"
+        exit 1
+    fi
+
+    # Récupération des infos de la tâche
+    desc=$(task _get "$task_id.description")
+    tw_tag_val=$(tw_tag "$task_id")
+    ctxt_tag_val=$(ctxt_tag)
+
+    if [[ -z "$desc" ]]; then
+        echo "Erreur : tâche '$task_id' introuvable."
+        exit 1
+    fi
+
+    # --- Usage 2 : t track <id> @<N> ---
+    if [[ "$3" == @* ]]; then
+        interval_ref="$3"
+
+        # Récupère les tags actuels de l'intervalle via JSON
+        old_tags=$(timew export "$interval_ref" 2>/dev/null | python3 -c "
+import sys, json
+data = json.load(sys.stdin)
+if not data:
+    sys.exit(1)
+tags = data[0].get('tags', [])
+# Affiche chaque tag sur une ligne
+for t in tags:
+    print(t)
+")
+        if [[ $? -ne 0 || -z "$old_tags" ]]; then
+            echo "Erreur : impossible de lire l'intervalle $interval_ref."
+            exit 1
+        fi
+
+        # Supprime les anciens tags (untag accepte plusieurs tags sur la même ligne)
+        # On les passe en arguments séparés via un tableau bash
+        mapfile -t old_tags_arr <<< "$old_tags"
+        timew untag "$interval_ref" "${old_tags_arr[@]}"
+
+        # Pose les nouveaux tags
+        timew tag "$interval_ref" \
+            ${ctxt_tag_val:+"$ctxt_tag_val"} "$tw_tag_val" "$desc"
+
+        echo "Intervalle $interval_ref mis à jour avec la tâche $task_id."
+        refresh_tmux
+        exit 0
+    fi
+
+    # --- Usage 1 : t track <id> HH:MM - HH:MM ---
+    # On attend : $3=HH:MM  $4="-"  $5=HH:MM
+    time_start="$3"
+    separator="$4"
+    time_end="$5"
+
+    if [[ -z "$time_start" || "$separator" != "-" || -z "$time_end" ]]; then
+        echo "Usage: t track <task_id> <HH:MM> - <HH:MM>"
+        echo "       t track <task_id> @<interval_id>"
+        exit 1
+    fi
+
+    timew track "$time_start" - "$time_end" \
+        ${ctxt_tag_val:+"$ctxt_tag_val"} "$tw_tag_val" "$desc"
+
+    echo "Intervalle tracké : $time_start - $time_end pour la tâche $task_id."
+    refresh_tmux
+    exit 0
+fi
 
 # Tâche à démarrer ?
 if [[ "$2" == "start" && -n "$1" ]]; then
