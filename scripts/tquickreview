@@ -1,0 +1,295 @@
+#!/usr/bin/env python3
+"""
+taskshortreview — Revue matinale Taskwarrior
+Deux sections :
+  1. Tâches dont le scheduled est le plus en retard (3 tâches)
+  2. Tâches non éditées depuis le plus longtemps (5 tâches)
+"""
+
+import json
+import subprocess
+import sys
+from datetime import datetime, timedelta, timezone
+from typing import Optional
+
+try:
+    from rich.console import Console
+    from rich.table import Table
+    from rich.panel import Panel
+    from rich.prompt import Prompt
+    from rich import box
+    from rich.text import Text
+    from rich.rule import Rule
+except ImportError:
+    print("Le module 'rich' est requis. Lance : pip install rich")
+    sys.exit(1)
+
+console = Console()
+
+# ─── Constantes ──────────────────────────────────────────────────────────────
+
+N_OVERDUE_SCH  = 3   # nb de tâches scheduled en retard à traiter
+N_STALE        = 5   # nb de tâches non éditées à traiter
+FUTURE_SCH     = "99991229T230000Z"  # valeur "jamais planifié" dans Taskwarrior
+
+RESCHEDULE_OPTIONS = [
+    ("1", "Demain",      "now+1d"),
+    ("2", "+3 jours",    "now+3d"),
+    ("3", "+1 semaine",  "now+1w"),
+    ("4", "+2 semaines", "now+2w"),
+    ("5", "+1 mois",     "now+1m"),
+    ("6", "Date libre",  None),
+    ("s", "Passer",      "skip"),
+    ("d", "Delete", "delete"),
+]
+
+# ─── Helpers dates ────────────────────────────────────────────────────────────
+
+def parse_tw_date(s: Optional[str]) -> Optional[datetime]:
+    if not s or s.startswith("9999"):
+        return None
+    try:
+        return datetime.strptime(s, "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+
+def fmt_date(dt: Optional[datetime]) -> str:
+    if dt is None:
+        return "—"
+    return dt.strftime("%d %b %Y")
+
+def fmt_age(dt: Optional[datetime]) -> str:
+    """Retourne un âge humain depuis maintenant."""
+    if dt is None:
+        return "—"
+    delta = datetime.now(timezone.utc) - dt
+    days = delta.days
+    if days < 1:
+        return "aujourd'hui"
+    if days == 1:
+        return "hier"
+    if days < 7:
+        return f"il y a {days}j"
+    if days < 31:
+        return f"il y a {days // 7}sem"
+    if days < 365:
+        return f"il y a {days // 30}mois"
+    return f"il y a {days // 365}an{'s' if days // 365 > 1 else ''}"
+
+def fmt_overdue(dt: Optional[datetime]) -> str:
+    """Retourne le retard en jours."""
+    if dt is None:
+        return ""
+    delta = datetime.now(timezone.utc) - dt
+    days = delta.days
+    if days <= 0:
+        return ""
+    if days == 1:
+        return "[red]1j de retard[/red]"
+    return f"[red]{days}j de retard[/red]"
+
+# ─── Récupération des tâches ──────────────────────────────────────────────────
+
+def get_tasks() -> list[dict]:
+    context_read = ""
+    try:
+        context = subprocess.run(["task","_get","rc.context"], capture_output=True, text=True).stdout.strip()
+        if context and context.lower() != "none":
+            context_read =subprocess.run(
+                                   ["task", "_get", f"rc.context.{context}.read"],
+                                   capture_output=True, text=True
+                               ).stdout.strip()
+        result = subprocess.run(
+            ["task", "status:pending", f"{context_read}", "export"],
+            capture_output=True, text=True, check=True
+        )
+        return json.loads(result.stdout)
+    except subprocess.CalledProcessError as e:
+        console.print(f"[red]Erreur Taskwarrior :[/red] {e.stderr}")
+        sys.exit(1)
+    except json.JSONDecodeError:
+        console.print("[red]Impossible de parser l'export JSON de Taskwarrior.[/red]")
+        sys.exit(1)
+
+# ─── Sélection des tâches ─────────────────────────────────────────────────────
+
+def select_overdue_scheduled(tasks: list[dict]) -> list[dict]:
+    """
+    Tâches avec un scheduled dépassé (passé et non-9999).
+    Triées par scheduled croissant (les plus en retard en premier).
+    """
+    now = datetime.now(timezone.utc)
+    candidates = []
+    for t in tasks:
+        sch = parse_tw_date(t.get("scheduled"))
+        if sch and sch < now:
+            candidates.append(t)
+    candidates.sort(key=lambda t: parse_tw_date(t.get("scheduled")))
+    return candidates[:N_OVERDUE_SCH]
+
+def select_stale(tasks: list[dict]) -> list[dict]:
+    """
+    Tâches non éditées depuis le plus longtemps.
+    Triées par modified croissant (les plus vieilles en premier).
+    """
+    with_modified = [t for t in tasks if t.get("modified")]
+    with_modified.sort(key=lambda t: parse_tw_date(t.get("modified")))
+    return with_modified[:N_STALE]
+
+# ─── Affichage ────────────────────────────────────────────────────────────────
+
+def prio_style(p: str) -> str:
+    return {"H": "[bold red]H[/bold red]",
+            "M": "[yellow]M[/yellow]",
+            "L": "[green]L[/green]"}.get(p, "[dim]—[/dim]")
+
+def display_task_row(t: dict, extra: str = "") -> None:
+    uid  = str(t.get("id", "?"))
+    desc = t.get("description", "")
+    proj = t.get("project", "")
+    prio = prio_style(t.get("priority", ""))
+    tags = " ".join(f"[dim]+{x}[/dim]" for x in (t.get("tags") or [])
+                    if x and x not in ("h", "p", "next", "rec", "dead"))
+
+    console.print(f"  [bold cyan]#{uid}[/bold cyan]  {prio}  {desc}", end="")
+    if proj:
+        console.print(f"  [dim magenta][{proj}][/dim magenta]", end="")
+    if tags:
+        console.print(f"  {tags}", end="")
+    if extra:
+        console.print(f"  {extra}", end="")
+    console.print()
+
+# ─── Actions ─────────────────────────────────────────────────────────────────
+
+def run_task_mod(uuid: str, mod_string: str) -> None:
+    """Lance task <uuid> mod <mod_string> et affiche le résultat."""
+    cmd = ["task", uuid, "mod"] + mod_string.split()
+    console.print(f"  [dim]→ {' '.join(cmd)}[/dim]")
+    try:
+        result = subprocess.run(cmd, capture_output=True, text=True, input="yes\n")
+        if result.returncode == 0:
+            console.print("  [green]✓ Modifié.[/green]")
+        else:
+            console.print(f"  [red]Erreur :[/red] {result.stderr.strip()}")
+    except FileNotFoundError:
+        console.print("  [red]Commande `task` introuvable.[/red]")
+
+def run_task_del(uuid: str) -> None:
+    cmd = ["task", uuid, "delete"]
+    try:
+        result = subprocess.run(cmd, capture_output=True, text=True, input="yes\n")
+        if result.returncode == 0:
+            console.print("  [orange]✗ Supprimée.[/orange]")
+        else:
+            console.print(f"  [red]Erreur :[/red] {result.stderr.strip()}")
+    except FileNotFoundError:
+        console.print("  [red]Commande `task` introuvable.[/red]")
+
+
+def prompt_reschedule(t: dict) -> None:
+    """Propose les options de rescheduling pour une tâche."""
+    table = Table(box=box.SIMPLE, show_header=False, padding=(0, 2))
+    for key, label, _ in RESCHEDULE_OPTIONS:
+        table.add_row(f"[bold]{key}[/bold]", label)
+    console.print(table)
+
+    choice = Prompt.ask("  Choix", default="s").strip().lower()
+
+    for key, label, value in RESCHEDULE_OPTIONS:
+        if choice == key:
+            if value == "skip":
+                console.print("  [dim]Passé.[/dim]")
+                return
+            if value == "delete":
+                run_task_del(t["uuid"])
+                return
+            if value is None:
+                date_str = Prompt.ask("  Date (ex: 2026-05-10 ou now+2d)").strip()
+                if not date_str:
+                    console.print("  [dim]Annulé.[/dim]")
+                    return
+                run_task_mod(t["uuid"], f"scheduled:{date_str}")
+            else:
+                run_task_mod(t["uuid"], f"scheduled:{value}")
+            return
+
+    console.print("  [dim]Choix invalide, passé.[/dim]")
+
+def prompt_mod(t: dict) -> None:
+    """Demande une chaîne de modification libre."""
+    console.print(
+        "  [dim]Exemples : [/dim]"
+        "[dim]sch:now+1w  pri:H  +tag  -tag  due:2026-06-01  mot:1[/dim]"
+    )
+    mod_str = Prompt.ask("  Modifications (vide = passer; del = supprimer)").strip()
+    if not mod_str:
+        console.print("  [dim]Passé.[/dim]")
+        return
+    if mod_str == 'del':
+        run_task_del(t["uuid"])
+    else:
+        run_task_mod(t["uuid"], mod_str)
+
+# ─── Sections principales ─────────────────────────────────────────────────────
+
+def section_overdue_scheduled(tasks: list[dict]) -> None:
+    console.print(Rule("[bold]1 · Scheduled en retard[/bold]", style="cyan"))
+    candidates = select_overdue_scheduled(tasks)
+
+    if not candidates:
+        console.print("  [green]✓ Aucune tâche scheduled en retard.[/green]\n")
+        return
+
+    console.print(
+        f"  [dim]{len(candidates)} tâche(s) dont le scheduled est dépassé.[/dim]\n"
+    )
+
+    for t in candidates:
+        sch = parse_tw_date(t.get("scheduled"))
+        display_task_row(t, extra=fmt_overdue(sch))
+        console.print(f"  [dim]Scheduled : {fmt_date(sch)}[/dim]")
+        prompt_reschedule(t)
+        console.print()
+
+def section_stale(tasks: list[dict]) -> None:
+    console.print(Rule("[bold]2 · Non éditées depuis longtemps[/bold]", style="yellow"))
+    candidates = select_stale(tasks)
+
+    if not candidates:
+        console.print("  [green]✓ Aucune tâche à réviser.[/green]\n")
+        return
+
+    console.print(
+        f"  [dim]{len(candidates)} tâche(s) non modifiées depuis le plus longtemps.[/dim]\n"
+    )
+
+    for t in candidates:
+        mod = parse_tw_date(t.get("modified"))
+        display_task_row(t, extra=f"[dim]{fmt_age(mod)}[/dim]")
+        prompt_mod(t)
+        console.print()
+
+# ─── Point d'entrée ───────────────────────────────────────────────────────────
+
+def main() -> None:
+    console.print(Panel(
+        f"[bold]Revue matinale Taskwarrior[/bold]\n"
+        f"[dim]{datetime.now().strftime('%A %d %B %Y · %H:%M')}[/dim]",
+        expand=False,
+        border_style="cyan",
+    ))
+    console.print()
+
+    tasks = get_tasks()
+    pending = [t for t in tasks if t.get("status") == "pending"]
+    console.print(f"  [dim]{len(pending)} tâches actives chargées.[/dim]\n")
+
+    section_overdue_scheduled(pending)
+    section_stale(pending)
+
+    console.print(Rule(style="dim"))
+    console.print("  [bold green]Revue terminée. Bonne journée ![/bold green]\n")
+
+if __name__ == "__main__":
+    main()
