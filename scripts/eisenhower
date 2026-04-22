@@ -385,7 +385,7 @@ def build_table(tasks, title, color, sort_by_duration=False):
             #best_pri = min((t[5] for t in group_tasks), key=lambda p: max_pri_order.get(p, 4))
             # pri_symbol_hdr = {"H": "↑", "M": " ", "L": "↓"}.get(best_pri, " ")
             urg_id_hdr = f""
-            desc_hdr = f"[bold]{group_proj}[/bold] ⦂"
+            desc_hdr = f"[bold]┌┤ {group_proj}[/bold] │"
             table.add_row("", "", "", desc_hdr)
 
         for tid, desc, urg, duration, motivation, pri, blocked, blocking, started, tags, due, sch, rap, somme, annotations, project, reference, anchor, cp in group_tasks:
@@ -445,22 +445,24 @@ def build_table(tasks, title, color, sort_by_duration=False):
             # En mode sous-groupe : pas de nom de projet, préfixe ↪
             if is_group:
                 proj = ''
-                subgroup_prefix = "    ↳ "
+                subgroup_prefix = "[white]│[/white]   ↳ "
             else:
-                proj = (f"[white]{project} ⦂[/white] ") if project else ''
+                proj = (f"[white]╶┤ {project} │ [/white] ") if project else ''
                 subgroup_prefix = ""
             ref = (f"[reverse dim] {reference} [/reverse dim]") if reference else ''
 
 
-            annonce = (
-                f"[{substyle}]⧮ [/]"
-                if blocking and blocked else
-                f"[{substyle}]◼ [/]"
-                if blocking else
-                f"[{substyle}]〓 [/]"
-                if blocked else
-                "  "
-            )
+            annonce = ''
+            if blocking and blocked:
+                annonce= f"[{substyle}]⧮ [/]"
+            elif blocking:
+                annonce= f"[{substyle}]◼ [/]"
+            elif blocked:
+                annonce= f"[{substyle}]〓 [/]"
+            elif is_group:
+                annonce = ""
+            else:
+                annonce = "  "
 
             desc_cell = (
                 f"{annonce}"
@@ -473,9 +475,15 @@ def build_table(tasks, title, color, sort_by_duration=False):
 
 
             if len(annotations)>1 and not dead:
-                desc_cell += f"\n    [italic dim]↪ ({len(annotations)-1}) + " + annotations[-1] + "[/italic dim]"
+                if is_group:
+                    desc_cell += f"\n[white]│[/white]    [italic dim]↪ ({len(annotations)-1}) + " + annotations[-1] + "[/italic dim]"
+                else:
+                    desc_cell += f"\n    [italic dim]↪ ({len(annotations)-1}) + " + annotations[-1] + "[/italic dim]"
             elif len(annotations)>0 and not dead:
-                desc_cell += "\n" + "\n".join(f"    [italic dim]↪ {a}[/italic dim]" for a in annotations)
+                if is_group:
+                    desc_cell += "\n" + "\n".join(f"[white]│[/white]    [italic dim]↪ {a}[/italic dim]" for a in annotations)
+                else:
+                    desc_cell += "\n" + "\n".join(f"    [italic dim]↪ {a}[/italic dim]" for a in annotations)
 
             try:
                 table.add_row(urg_id_cell, logos_cell, est_cell, desc_cell)
@@ -483,6 +491,8 @@ def build_table(tasks, title, color, sort_by_duration=False):
                     raise Exception("valeur nulle")
             except Exception:
                 table.add_row(f"│[dark_red]!!!", "", "", "   [red3]↪ Ligne incorrecte[/red3] - Commande `tr` nécessaire")
+        if is_group:
+            table.add_row("","","","[white]└───────────────────[/white]")
     if not tasks:
         table.add_row("", "", "", "[dim]Aucune tâche[/dim]")
 
