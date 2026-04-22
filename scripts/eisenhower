@@ -354,9 +354,43 @@ def build_table(tasks, title, color, sort_by_duration=False):
     table.add_column("Logos", justify="left", no_wrap=True)      # icon_prefix
     table.add_column("Est", justify="left", no_wrap=True)      # est_symbol
     table.add_column("Description", justify="left")              # desc + due/sch/somme
-    for tid, desc, urg, duration, motivation, pri, blocked, blocking, started, tags, due, sch, rap, somme, annotations, project, reference, anchor, cp in tasks:
-        # tags
-        tag_icons = {
+    # Regroupement par projet : les tâches du même projet (non-None) forment un sous-ensemble
+    from collections import defaultdict
+    import itertools
+
+    # Construire la liste ordonnée de "entrées" : soit une tâche seule, soit un groupe projet
+    # On conserve l'ordre d'apparition des tâches (déjà triées)
+    seen_projects = {}   # project -> index de première apparition dans groups
+    groups = []          # liste de (project_key, [tasks...])  où project_key=None = tâche isolée
+
+    for task in tasks:
+        proj = task[15]  # project est à l'index 15
+        if proj is None:
+            groups.append((None, [task]))
+        else:
+            if proj not in seen_projects:
+                seen_projects[proj] = len(groups)
+                groups.append((proj, [task]))
+            else:
+                groups[seen_projects[proj]][1].append(task)
+
+    # Aplatir : tâches isolées restent seules, groupes de 1 aussi (pas de header)
+    for group_proj, group_tasks in groups:
+        is_group = (group_proj is not None and len(group_tasks) >= 2)
+
+        if is_group:
+            # Ligne header projet : urgence max du groupe
+            max_urg = "" # max(t[2] for t in group_tasks)
+            # max_pri_order = {"H": 0, "M": 1, "L": 2, " ": 3, "ø": 4}
+            #best_pri = min((t[5] for t in group_tasks), key=lambda p: max_pri_order.get(p, 4))
+            # pri_symbol_hdr = {"H": "↑", "M": " ", "L": "↓"}.get(best_pri, " ")
+            urg_id_hdr = f""
+            desc_hdr = f"[bold]{group_proj}[/bold] ⦂"
+            table.add_row("", "", "", desc_hdr)
+
+        for tid, desc, urg, duration, motivation, pri, blocked, blocking, started, tags, due, sch, rap, somme, annotations, project, reference, anchor, cp in group_tasks:
+            # tags
+            tag_icons = {
                 "next": "[blink2][yellow1]✱[/yellow1]  ",
                 "r1": "[blink2][red]𝟚[/red][blink2]", #"",
                 "r2": "[blink2][bright_red]𝟛[/bright_red][/blink2]", #"𝟚",
@@ -366,83 +400,89 @@ def build_table(tasks, title, color, sort_by_duration=False):
                 "dead": "[bright_black]🕱[/bright_black]",
                 "intb": "╏",
                 }
-        icon_tags = [tag for tag in tags if re.search(r"[^\w]|𒍝|𝌠", tag)]
-        if (anchor and anchor != "") or (cp and cp != ""):
-            icon_tags.append("⟳")
-        for tag in tags:
-            if tag in tag_icons:
-                icon_tags.append(tag_icons[tag])
+            icon_tags = [tag for tag in tags if re.search(r"[^\w]|𒍝|𝌠", tag)]
+            if (anchor and anchor != "") or (cp and cp != ""):
+                icon_tags.append("⟳")
+            for tag in tags:
+                if tag in tag_icons:
+                    icon_tags.append(tag_icons[tag])
 
-        icon_prefix = " ".join(icon_tags) # + " " if len(icon_tags) > 0 else ""
+            icon_prefix = " ".join(icon_tags) # + " " if len(icon_tags) > 0 else ""
 
-        # Styles
-        dead = False
-        if any("dead" in element for element in tags):
-            dead = True
-            substyle = "grey15"
-        elif started:
-            icon_prefix += "[blink2][dark_orange3]▷[/dark_orange3]"
-            substyle = "bold white on dark_orange3"
-        elif blocked:
-            substyle = f"dim {color}"  # "italic black on grey37"
-        elif "next" in tags:
-            substyle = "yellow1"
-        else:
-            substyle = color
+            # Styles
+            dead = False
+            if any("dead" in element for element in tags):
+                dead = True
+                substyle = "grey15"
+            elif started:
+                icon_prefix += "[blink2][dark_orange3]▷[/dark_orange3]"
+                substyle = "bold white on dark_orange3"
+            elif blocked:
+                substyle = f"dim {color}"  # "italic black on grey37"
+            elif "next" in tags:
+                substyle = "yellow1"
+            else:
+                substyle = color
 
-        style = color
+            style = color
 
-        # Labels
-        due_label = format_relative_date(due or None)
-        sch_label = format_relative_date(sch or None,low=True)
-        rap_label = format_relative_date(rap or None, insert='🕭')
-        pri_symbol = {"H": "↑", "M": " ", "L": "↓"}.get(pri, " ")
+            # Labels
+            due_label = format_relative_date(due or None)
+            sch_label = format_relative_date(sch or None,low=True)
+            rap_label = format_relative_date(rap or None, insert='🕭')
+            pri_symbol = {"H": "↑", "M": " ", "L": "↓"}.get(pri, " ")
 
-        # Colonne 1 : urgence + priorité + id
-        urg_id_cell = f"[white]{pri_symbol}{urg:>2.0f}[{urg_color(urg)}]{'▐' if sort_by_duration else '│'}[/white][{style}]{tid:>3}[/{style}]"
+            # Colonne 1 : urgence + priorité + id
+            urg_id_cell = f"[white]{pri_symbol}{urg:>2.0f}[{urg_color(urg)}]{'▐' if sort_by_duration else '│'}[/white][{style}]{tid:>3}[/{style}]"
 
-        # Colonne 2 : logos
-        logos_cell = f"{icon_prefix}"
+            # Colonne 2 : logos
+            logos_cell = f"{icon_prefix}"
 
-        # Colonne 3 : Motivation + estimation
-        est_cell = f"[{style}]{duration_symbol(duration)} [/{style}]"
+            # Colonne 3 : Motivation + estimation
+            est_cell = f"[{style}]{duration_symbol(duration)} [/{style}]"
 
-        # Colonne 4 : description et infos complémentaires
-        proj = (f"[u]{project}[/u]⦂ ") if project else ''
-        ref = (f"[reverse dim] {reference} [/reverse dim]") if reference else ''
-
-
-        annonce = (
-            f"[{substyle}]⧮ [/]"
-            if blocking and blocked else
-            f"[{substyle}]◼ [/]"
-            if blocking else
-            f"[{substyle}]〓 [/]"
-            if blocked else
-            "  "
-        )
-
-        desc_cell = (
-            f"{annonce}"
-            f"[{substyle}]{proj}{desc} {ref}[/] "
-            f"[italic]{sch_label}[/italic] "
-            f"{'[underline]' if due else ''}{due_label}{'[/underline]' if due else ''} "
-            f"{f'[italic][grey89 on grey11] {somme} [/] ' if somme else ''}"
-            f"{rap_label if rap else ''}"
-        )
+            # Colonne 4 : description et infos complémentaires
+            # En mode sous-groupe : pas de nom de projet, préfixe ↪
+            if is_group:
+                proj = ''
+                subgroup_prefix = "    ↳ "
+            else:
+                proj = (f"[white]{project} ⦂[/white] ") if project else ''
+                subgroup_prefix = ""
+            ref = (f"[reverse dim] {reference} [/reverse dim]") if reference else ''
 
 
-        if len(annotations)>1 and not dead:
-            desc_cell += f"\n    [italic dim]↳ ({len(annotations)-1}) + " + annotations[-1] + "[/italic dim]"
-        elif len(annotations)>0 and not dead:
-            desc_cell += "\n" + "\n".join(f"    [italic dim]↳ {a}[/italic dim]" for a in annotations)
+            annonce = (
+                f"[{substyle}]⧮ [/]"
+                if blocking and blocked else
+                f"[{substyle}]◼ [/]"
+                if blocking else
+                f"[{substyle}]〓 [/]"
+                if blocked else
+                "  "
+            )
 
-        try:
-            table.add_row(urg_id_cell, logos_cell, est_cell, desc_cell)
-            if any(x is None for x in (pri,sch or due,duration)):
-                raise Exception("valeur nulle")
-        except Exception:
-            table.add_row(f"│[dark_red]!!!", "", "", "   [red3]↳ Ligne incorrecte[/red3] - Commande `tr` nécessaire")
+            desc_cell = (
+                f"{annonce}"
+                f"[{substyle}]{subgroup_prefix}{proj}{desc} {ref}[/] "
+                f"[italic]{sch_label}[/italic] "
+                f"{'[underline]' if due else ''}{due_label}{'[/underline]' if due else ''} "
+                f"{f'[italic][grey89 on grey11] {somme} [/] ' if somme else ''}"
+                f"{rap_label if rap else ''}"
+            )
+
+
+            if len(annotations)>1 and not dead:
+                desc_cell += f"\n    [italic dim]↪ ({len(annotations)-1}) + " + annotations[-1] + "[/italic dim]"
+            elif len(annotations)>0 and not dead:
+                desc_cell += "\n" + "\n".join(f"    [italic dim]↪ {a}[/italic dim]" for a in annotations)
+
+            try:
+                table.add_row(urg_id_cell, logos_cell, est_cell, desc_cell)
+                if any(x is None for x in (pri,sch or due,duration)):
+                    raise Exception("valeur nulle")
+            except Exception:
+                table.add_row(f"│[dark_red]!!!", "", "", "   [red3]↪ Ligne incorrecte[/red3] - Commande `tr` nécessaire")
     if not tasks:
         table.add_row("", "", "", "[dim]Aucune tâche[/dim]")
 
