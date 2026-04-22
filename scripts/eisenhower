@@ -465,8 +465,7 @@ def build_table(tasks, title, color, sort_by_duration=False):
                 annonce = "  "
 
             desc_cell = (
-                f"{annonce}"
-                f"[{substyle}]{subgroup_prefix}{proj}{desc} {ref}[/] "
+                f"[{substyle}]{subgroup_prefix}{annonce}{proj}{desc} {ref}[/] "
                 f"[italic]{sch_label}[/italic] "
                 f"{'[underline]' if due else ''}{due_label}{'[/underline]' if due else ''} "
                 f"{f'[italic][grey89 on grey11] {somme} [/] ' if somme else ''}"
