@@ -385,10 +385,14 @@ def build_table(tasks, title, color, sort_by_duration=False):
             #best_pri = min((t[5] for t in group_tasks), key=lambda p: max_pri_order.get(p, 4))
             # pri_symbol_hdr = {"H": "↑", "M": " ", "L": "↓"}.get(best_pri, " ")
             urg_id_hdr = f""
-            desc_hdr = f"[bold]┌┤ {group_proj}[/bold] │"
+            desc_hdr = f"[bold]┌─┤ {group_proj}[/bold] │"
             table.add_row("", "", "", desc_hdr)
-
+        i = 0
         for tid, desc, urg, duration, motivation, pri, blocked, blocking, started, tags, due, sch, rap, somme, annotations, project, reference, anchor, cp in group_tasks:
+            i += 1
+            is_last = False
+            if len(group_tasks) == i :
+                is_last = True
             # tags
             tag_icons = {
                 "next": "[blink2][yellow1]✱[/yellow1]  ",
@@ -445,9 +449,9 @@ def build_table(tasks, title, color, sort_by_duration=False):
             # En mode sous-groupe : pas de nom de projet, préfixe ↪
             if is_group:
                 proj = ''
-                subgroup_prefix = "[white]│[/white]   ↳ "
+                subgroup_prefix = "[white]└─[/white]  ↳ " if is_last else "[white]│[/white]   ↳ "
             else:
-                proj = (f"[white]╶┤ {project} │ [/white] ") if project else ''
+                proj = (f"[white]╶─┤ {project} │ [/white] ") if project else ''
                 subgroup_prefix = ""
             ref = (f"[reverse dim] {reference} [/reverse dim]") if reference else ''
 
@@ -490,7 +494,7 @@ def build_table(tasks, title, color, sort_by_duration=False):
                     raise Exception("valeur nulle")
             except Exception:
                 table.add_row(f"│[dark_red]!!!", "", "", "   [red3]↪ Ligne incorrecte[/red3] - Commande `tr` nécessaire")
-        if is_group:
+        if False: #  is_group:
             table.add_row("","","","[white]└───────────────────[/white]")
     if not tasks:
         table.add_row("", "", "", "[dim]Aucune tâche[/dim]")
@@ -542,7 +546,23 @@ def display_matrix(quadrants, sort_by_duration=False, show_blocked=True):
             ensure_table_or_placeholder(quadrants["NINU"], "💤 [underline]NON IMPORTANT & NON URGENT[/underline]", "white")
         )
 
-    console.print(Panel(grid, title=panel_title, padding=(0, 0)))
+    # Capture du rendu pour crop vertical si nécessaire
+    from rich.console import Console as RichConsole
+    from io import StringIO
+    buf = StringIO()
+    cap = RichConsole(file=buf, width=console.width, force_terminal=True, color_system="truecolor")
+    cap.print(Panel(grid, title=panel_title, padding=(0, 0)))
+    ansi_output = buf.getvalue()
+
+    lines = ansi_output.splitlines()
+    available = (console.height or 40) - 2  # -2 : laisser le prompt respirer
+
+    if len(lines) > available:
+        lines = lines[:available]
+        # lines.append("\033[2m  ⋯ tableau tronqué ↓\033[0m")
+        lines.append(f"╰\033[2m{'╌' * (console.width - 2)}\033[0m╯")
+
+    print("\n".join(lines))
 
 if __name__ == "__main__":
     #user_filter = sys.argv[1:]
