@@ -411,7 +411,7 @@ def build_table(tasks, title, color, sort_by_duration=False):
                 }
             icon_tags = [tag for tag in tags if re.search(r"[^\w]|𒍝|𝌠", tag)]
             if (anchor and anchor != "") or (cp and cp != ""):
-                icon_tags.append("⟳")
+                icon_tags.append("[cyan1]⟳[/cyan1]")
             for tag in tags:
                 if tag in tag_icons:
                     icon_tags.append(tag_icons[tag])
@@ -428,7 +428,7 @@ def build_table(tasks, title, color, sort_by_duration=False):
                 substyle = "bold white on dark_orange3"
             elif blocked:
                 substyle = f"dim {color}"  # "italic black on grey37"
-            elif "daily" in tags:
+            if (anchor and anchor != "") or (cp and cp != ""):
                 if "next" in tags:
                     substyle = "bright_cyan"
                 else:
