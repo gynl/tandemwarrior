@@ -1,0 +1,437 @@
+#!/usr/bin/env python3
+"""
+twsum — Affiche un résumé Timewarrior à la manière de « tw sum »,
+enrichi de trois colonnes montrant les horaires recalés.
+
+Options (mêmes que tw2ics) :
+  --date DATE              Date YYYY-MM-DD (défaut : today)
+  --pomodoro / -p          Ajoute un bonus Pomodoro à chaque entrée.
+  --adjust   / -a          Recale les entrées bout à bout.
+  --pause HH:MMPTxxM       (avec --adjust) Insère une pause méridienne.
+  --tags TAG               Filtre inclusif (OR), répétable.
+"""
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+
+LOCAL_TZ = ZoneInfo("Europe/Brussels")
+
+TAG_PREFIX_CATEGORY = "--"
+TAG_PREFIX_DESC     = "-TW-"
+
+
+# ---------------------------------------------------------------------------
+# Parsing / utilitaires (repris de tw2ics)
+# ---------------------------------------------------------------------------
+
+def parse_tw_time(s: str) -> datetime:
+    return datetime.fromisoformat(s.replace("Z", "+00:00"))
+
+
+def parse_pause(spec: str) -> tuple[int, int, timedelta]:
+    m = re.fullmatch(
+        r"(\d{1,2}):(\d{2})PT(?:(\d+)H)?(?:(\d+)M)?",
+        spec.strip(),
+    )
+    if not m:
+        raise argparse.ArgumentTypeError(
+            f"Format de pause invalide : {spec!r}. "
+            "Attendu : HH:MMPTxxM  ex. 12:00PT45M"
+        )
+    h, mn    = int(m.group(1)), int(m.group(2))
+    iso_h    = int(m.group(3) or 0)
+    iso_m    = int(m.group(4) or 0)
+    duration = timedelta(hours=iso_h, minutes=iso_m)
+    if duration == timedelta(0):
+        raise argparse.ArgumentTypeError("La durée de pause ne peut pas être nulle.")
+    return h, mn, duration
+
+
+def pause_trigger_utc(ref_utc: datetime, trigger_h: int, trigger_m: int) -> datetime:
+    ref_local = ref_utc.astimezone(LOCAL_TZ)
+    trigger_local = ref_local.replace(
+        hour=trigger_h, minute=trigger_m, second=0, microsecond=0,
+    )
+    return trigger_local.astimezone(timezone.utc)
+
+
+def fmt_hms(td: timedelta) -> str:
+    """timedelta → H:MM:SS (jamais négatif affiché)."""
+    total = max(0, int(td.total_seconds()))
+    h, rem = divmod(total, 3600)
+    m, s   = divmod(rem, 60)
+    return f"{h}:{m:02d}:{s:02d}"
+
+
+def fmt_time(dt: datetime) -> str:
+    """datetime UTC-aware → heure locale H:MM:SS."""
+    local = dt.astimezone(LOCAL_TZ)
+    return local.strftime("%-H:%M:%S")
+
+
+# ---------------------------------------------------------------------------
+# Pipeline de traitement (identique à tw2ics)
+# ---------------------------------------------------------------------------
+
+def run_timewarrior(date_str: str) -> list[dict]:
+    try:
+        result = subprocess.run(
+            ["timew", "export", date_str],
+            check=True, stdout=subprocess.PIPE, text=True,
+        )
+    except subprocess.CalledProcessError as e:
+        print(f"Erreur lors de l'appel à timewarrior : {e}", file=sys.stderr)
+        sys.exit(1)
+    return json.loads(result.stdout)
+
+
+def filter_by_tags(entries: list[dict], tags: list[str]) -> list[dict]:
+    if not tags:
+        return entries
+    prefixed = {f"{TAG_PREFIX_CATEGORY}{t}" for t in tags}
+    return [e for e in entries if prefixed.intersection(e.get("tags", []))]
+
+
+def extend_pomodoro(entry: dict) -> dict:
+    if "end" not in entry:
+        return entry
+    start   = parse_tw_time(entry["start"])
+    end     = parse_tw_time(entry["end"])
+    minutes = int((end - start).total_seconds() // 60)
+
+    bonus_map = [5, 5, 5, 15]
+    bonus = 0
+    if minutes > 0:
+        bonus += bonus_map[0]
+    for i in range(1, len(bonus_map)):
+        if minutes >= (i + 1) * 15:
+            bonus += bonus_map[i]
+
+    new_entry = entry.copy()
+    new_entry["end"] = (end + timedelta(minutes=bonus)).isoformat()
+    return new_entry
+
+
+def adjust_entries(
+    entries: list[dict],
+    pause: tuple[int, int, timedelta] | None = None,
+) -> list[dict]:
+    adjusted   = []
+    prev_end: datetime | None = None
+    pause_done = False
+
+    for entry in entries:
+        new_entry = entry.copy()
+
+        if "end" not in entry:
+            prev_end = datetime.now(tz=timezone.utc)
+            adjusted.append(new_entry)
+            continue
+
+        start    = parse_tw_time(entry["start"])
+        end      = parse_tw_time(entry["end"])
+        duration = end - start
+
+        if prev_end is None:
+            prev_end = end
+            adjusted.append(new_entry)
+            continue
+
+        if pause and not pause_done:
+            trigger_h, trigger_m, pause_duration = pause
+            trigger = pause_trigger_utc(prev_end, trigger_h, trigger_m)
+            if prev_end >= trigger:
+                prev_end  = prev_end + pause_duration
+                pause_done = True
+
+        new_start = prev_end + timedelta(minutes=1)
+        new_end   = new_start + duration
+
+        new_entry["start"] = new_start.isoformat()
+        new_entry["end"]   = new_end.isoformat()
+        prev_end = new_end
+        adjusted.append(new_entry)
+
+    return adjusted
+
+
+# ---------------------------------------------------------------------------
+# Extraction des champs d'affichage (logique tw sum)
+# ---------------------------------------------------------------------------
+
+def week_num(dt: datetime) -> int:
+    return dt.astimezone(LOCAL_TZ).isocalendar()[1]
+
+
+def day_name(dt: datetime) -> str:
+    return dt.astimezone(LOCAL_TZ).strftime("%a")
+
+
+def date_str(dt: datetime) -> str:
+    return dt.astimezone(LOCAL_TZ).strftime("%Y-%m-%d")
+
+
+def extract_tags_display(tags: list[str]) -> str:
+    """Reconstruit l'affichage des tags comme tw sum : catégorie, id, label."""
+    parts = []
+    for tag in tags:
+        parts.append(tag)
+    return ", ".join(parts)
+
+
+# ---------------------------------------------------------------------------
+# Affichage
+# ---------------------------------------------------------------------------
+
+def print_summary(orig_entries: list[dict], mod_entries: list[dict]) -> None:
+    """
+    Affiche le tableau enrichi.
+    orig_entries : données brutes (pour les colonnes originales)
+    mod_entries  : données après pipeline (pour les colonnes modif)
+    """
+    now_utc = datetime.now(tz=timezone.utc)
+
+    # ---- collecte des lignes ----
+    rows = []
+    grand_orig = timedelta()
+    grand_mod  = timedelta()
+
+    for idx, (orig, mod) in enumerate(zip(orig_entries, mod_entries)):
+        orig_start = parse_tw_time(orig["start"])
+        orig_end   = parse_tw_time(orig["end"]) if "end" in orig else now_utc
+        mod_start  = parse_tw_time(mod["start"])
+        mod_end    = parse_tw_time(mod["end"]) if "end" in mod else now_utc
+
+        orig_dur = orig_end - orig_start
+        mod_dur  = mod_end  - mod_start
+
+        grand_orig += orig_dur
+        grand_mod  += mod_dur
+
+        tags     = orig.get("tags", [])
+        tag_disp = extract_tags_display(tags)
+
+        rows.append({
+            "week":       f"W{week_num(orig_start)}",
+            "date":       date_str(orig_start),
+            "day":        day_name(orig_start),
+            "id":         f"@{orig.get('id', '?')}",
+            "tags":       tag_disp,
+            "start":      fmt_time(orig_start),
+            "end":        fmt_time(orig_end) if "end" in orig else "-",
+            "time":       fmt_hms(orig_dur),
+            "mod_start":  fmt_time(mod_start),
+            "mod_end":    fmt_time(mod_end) if "end" in mod else "-",
+            "mod_time":   fmt_hms(mod_dur),
+            "mod_total":  "",
+        })
+
+    # ---- calcul des largeurs ----
+    col_headers = {
+        "week":      "Wk",
+        "date":      "Date",
+        "day":       "Day",
+        "id":        "ID",
+        "tags":      "Tags",
+        "start":     "Start",
+        "end":       "End",
+        "time":      "Time",
+        "mod_start": "Mod Start",
+        "mod_end":   "Mod End",
+        "mod_time":  "Mod Time",
+        "mod_total": "Mod Total",
+    }
+
+    widths = {k: len(v) for k, v in col_headers.items()}
+    for row in rows:
+        for k in widths:
+            widths[k] = max(widths[k], len(row[k]))
+
+    def fmt_row(r: dict, show_wk_date_day: bool) -> str:
+        wk   = r["week"] if show_wk_date_day else ""
+        dt   = r["date"] if show_wk_date_day else ""
+        day  = r["day"]  if show_wk_date_day else ""
+        return (
+            f"{wk:<{widths['week']}}  "
+            f"{dt:<{widths['date']}}  "
+            f"{day:<{widths['day']}}  "
+            f"{r['id']:>{widths['id']}}  "
+            f"{r['tags']:<{widths['tags']}}  "
+            f"{r['start']:>{widths['start']}}  "
+            f"{r['end']:>{widths['end']}}  "
+            f"{r['time']:>{widths['time']}}  "
+            f"{'':>{widths['time']}}  "   # colonne Total (vide sauf dernière ligne du jour)
+            f"{r['mod_start']:>{widths['mod_start']}}  "
+            f"{r['mod_end']:>{widths['mod_end']}}  "
+            f"{r['mod_time']:>{widths['mod_time']}}  "
+            f"{'':>{widths['mod_total']}}"
+        )
+
+    def fmt_header() -> str:
+        h = col_headers
+        return (
+            f"{'Wk':<{widths['week']}}  "
+            f"{'Date':<{widths['date']}}  "
+            f"{'Day':<{widths['day']}}  "
+            f"{'ID':>{widths['id']}}  "
+            f"{'Tags':<{widths['tags']}}  "
+            f"{'Start':>{widths['start']}}  "
+            f"{'End':>{widths['end']}}  "
+            f"{'Time':>{widths['time']}}  "
+            f"{'Total':>{widths['time']}}  "
+            f"{'Mod Start':>{widths['mod_start']}}  "
+            f"{'Mod End':>{widths['mod_end']}}  "
+            f"{'Mod Time':>{widths['mod_time']}}  "
+            f"{'Mod Total':>{widths['mod_total']}}"
+        )
+
+    # ---- affichage ----
+    print(fmt_header())
+    print()
+
+    prev_date = None
+    for i, row in enumerate(rows):
+        is_first_of_day = (row["date"] != prev_date)
+        is_last_of_day  = (
+            i == len(rows) - 1 or rows[i + 1]["date"] != row["date"]
+        )
+        prev_date = row["date"]
+
+        line = fmt_row(row, show_wk_date_day=is_first_of_day)
+
+        # Colonne Total : on l'insère sur la dernière ligne du jour
+        # (on la reconstruit avec le total du jour)
+        if is_last_of_day:
+            # Calcul du total journalier
+            day_orig = sum(
+                (parse_tw_time(orig_entries[j]["end"] if "end" in orig_entries[j] else now_utc.isoformat()) -
+                 parse_tw_time(orig_entries[j]["start"])
+                 for j, r in enumerate(rows) if r["date"] == row["date"]),
+                timedelta(),
+            )
+            day_mod = sum(
+                (parse_tw_time(mod_entries[j]["end"] if "end" in mod_entries[j] else now_utc.isoformat()) -
+                 parse_tw_time(mod_entries[j]["start"])
+                 for j, r in enumerate(rows) if r["date"] == row["date"]),
+                timedelta(),
+            )
+            # On remplace la colonne Total vide par le vrai total
+            total_col_w = widths["time"]
+            # Rebuild proprement
+            wk   = row["week"] if (i == 0 or rows[i-1]["date"] != row["date"]) else ""
+            dt   = row["date"] if (i == 0 or rows[i-1]["date"] != row["date"]) else ""
+            dy   = row["day"]  if (i == 0 or rows[i-1]["date"] != row["date"]) else ""
+            # Pour la dernière ligne du jour, show_wk_date_day dépend de si c'est la première aussi
+            show = is_first_of_day
+            line = (
+                f"{(row['week'] if show else ''):<{widths['week']}}  "
+                f"{(row['date'] if show else ''):<{widths['date']}}  "
+                f"{(row['day']  if show else ''):<{widths['day']}}  "
+                f"{row['id']:>{widths['id']}}  "
+                f"{row['tags']:<{widths['tags']}}  "
+                f"{row['start']:>{widths['start']}}  "
+                f"{row['end']:>{widths['end']}}  "
+                f"{row['time']:>{widths['time']}}  "
+                f"{fmt_hms(day_orig):>{widths['time']}}  "
+                f"{row['mod_start']:>{widths['mod_start']}}  "
+                f"{row['mod_end']:>{widths['mod_end']}}  "
+                f"{row['mod_time']:>{widths['mod_time']}}  "
+                f"{fmt_hms(day_mod):>{widths['mod_total']}}"
+            )
+
+        print(line)
+
+    # ---- ligne de total général (si plusieurs jours) ----
+    print()
+    pad = (
+        widths["week"] + 2 +
+        widths["date"] + 2 +
+        widths["day"]  + 2 +
+        widths["id"]   + 2 +
+        widths["tags"] + 2 +
+        widths["start"]+ 2 +
+        widths["end"]  + 2 +
+        widths["time"] + 2
+    )
+    # Total global
+    total_line = (
+        f"{'':>{pad}}"
+        f"{fmt_hms(grand_orig):>{widths['time']}}  "
+        f"{'':>{widths['mod_start'] + widths['mod_end'] + 4}}"
+        f"{fmt_hms(grand_mod):>{widths['mod_time']}}  "
+        f"{fmt_hms(grand_mod):>{widths['mod_total']}}"
+    )
+    print(total_line)
+    print()
+
+
+# ---------------------------------------------------------------------------
+# Point d'entrée
+# ---------------------------------------------------------------------------
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Résumé Timewarrior enrichi avec horaires recalés.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument(
+        "--date", default="today",
+        help="Date au format YYYY-MM-DD (défaut : today)",
+    )
+    parser.add_argument(
+        "--pomodoro", "-p", action="store_true",
+        help="Ajoute un bonus Pomodoro à chaque entrée",
+    )
+    parser.add_argument(
+        "--adjust", "-a", action="store_true",
+        help="Recale les entrées bout à bout",
+    )
+    parser.add_argument(
+        "--pause", metavar="HH:MMPTxxM",
+        help=(
+            "Pause à insérer lors du recalage (requiert --adjust). "
+            "Format : heure de déclenchement locale + durée ISO 8601. "
+            "Ex. : 12:00PT45M"
+        ),
+    )
+    parser.add_argument(
+        "--tags", action="append", default=[], metavar="TAG",
+        help="Filtre inclusif (OR), répétable : --tags pro --tags perso",
+    )
+    args = parser.parse_args()
+
+    pause_spec = None
+    if args.pause:
+        if not args.adjust:
+            parser.error("--pause requiert --adjust")
+        pause_spec = parse_pause(args.pause)
+
+    # Données brutes (pour colonnes originales)
+    orig_data = run_timewarrior(args.date)
+    orig_data = filter_by_tags(orig_data, args.tags)
+    # Garder uniquement les entrées terminées (ou en cours)
+    orig_data = [e for e in orig_data if "start" in e]
+
+    # Données modifiées (pour colonnes modif)
+    mod_data = list(orig_data)   # copie superficielle
+
+    if args.pomodoro:
+        mod_data = [extend_pomodoro(e) for e in mod_data]
+    if args.adjust:
+        mod_data = adjust_entries(mod_data, pause=pause_spec)
+
+    if not orig_data:
+        print("Aucune entrée trouvée.")
+        return
+
+    print_summary(orig_data, mod_data)
+
+
+if __name__ == "__main__":
+    main()
+
