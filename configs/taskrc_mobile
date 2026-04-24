@@ -113,6 +113,12 @@ uda.chainMax.label=Chain Max
 uda.chainUntil.type=date
 uda.chainUntil.label=Chain Until
 
+## Holiday/Omitted days
+uda.omit.type=string
+uda.omit.label=Omit
+uda.omit_file.type=string
+uda.omit_file.label=Omit File
+
 ## Lineage
 uda.prevLink.type=string # in Taskwarrior 3.4.2+ you can change this to type=UUID
 uda.prevLink.label=Previous Link

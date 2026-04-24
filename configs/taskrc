@@ -122,6 +122,13 @@ uda.link.type=numeric
 uda.link.label=Link Number
 uda.chainID.type=string
 uda.chainID.label=ChainID
+
+## Holiday/Omitted days
+uda.omit.type=string
+uda.omit.label=Omit
+uda.omit_file.type=string
+uda.omit_file.label=Omit File
+
 #
 hooks=1
 report.waiting.columns=id,start.active,entry.age,depends.indicator,priority,project,tags,cp,anchor,wait,wait.remaining,scheduled,due,until,sum,description
@@ -140,4 +147,4 @@ urgency.uda.motivation.2.coefficient=-4
 uda.est.type=string
 uda.est.label=est
 alias.alive=(status:pending or status:waiting)
-context=home
+context=pro
