@@ -192,7 +192,7 @@ def urg_color(value: float) -> str:
     return colors[index]
 
 
-def get_tasks(user_filter=None):
+def get_tasks(user_filter=None, persistent_filter=""):
     """
     Récupère les tâches en respectant explicitement le contexte actif (v3) :
       - lit le contexte courant (rc.context)
@@ -226,6 +226,11 @@ def get_tasks(user_filter=None):
     # — Filtre utilisateur éventuel
     if user_filter:
         cmd += user_filter
+
+    # — Filtre persistant éventuel (ex: excluire les tâches projet)
+    if persistent_filter:
+        import shlex
+        cmd += shlex.split(persistent_filter)
 
     # — On restreint aux tâches en cours
     cmd += ["status:pending"]
@@ -506,7 +511,7 @@ def build_table(tasks, title, color, sort_by_duration=False):
 
     return table
 
-def display_matrix(quadrants, sort_by_duration=False, show_blocked=True):
+def display_matrix(quadrants, sort_by_duration=False, show_blocked=True, persistent_filter=""):
     def ensure_table_or_placeholder(tasks, title, color):
         if tasks:
             return build_table(tasks, title, color,sort_by_duration)
@@ -520,7 +525,12 @@ def display_matrix(quadrants, sort_by_duration=False, show_blocked=True):
         for k in ("IU","INU","NIU","NINU"):
             quadrants[k] = [t for t in quadrants[k] if not t[6]] # t[6] = blocked
 
-    panel_title = f"Matrice d’Eisenhower{' ([red]Dur[/red] ↓)'if sort_by_duration else ''}{' [grey](-blocked)[/grey]' if not show_blocked else ''}"
+    panel_title = (
+        f"Matrice d’Eisenhower"
+        f"{' ([red]Dur[/red] ↓)'if sort_by_duration else ''}"
+        f"{' [grey](-blocked)[/grey]' if not show_blocked else ''}"
+        f"{f' ([cyan]🔍 «{persistent_filter}»[/cyan])' if persistent_filter else ''}"
+        )
 
     term_width = console.width or 120
 
@@ -578,18 +588,37 @@ if __name__ == "__main__":
     state = load_state()
     last_sort = state.get("sort", "natural")  # défaut historique
     last_block = state.get("blocked", "show")
+    last_filter = state.get("filter", "")  # filtre persistant
 
     force_duration = any(opt in ("-d", "--duration") for opt in args)
     force_natural  = any(opt in ("-n", "--natural") for opt in args)
     force_show_blocked = any(opt in ("-b", "--blocked") for opt in args)
     force_hide_blocked = any(opt in ("-f", "--free") for opt in args)
 
-    # Nettoyage des args pour task
-    user_filter = [
-                opt for opt in args
-                if opt not in ("-d", "--duration", "-n", "--natural",
-                               "-b", "--blocked", "-f", "--free")
-                ]
+    # Détection de --filter / -F
+    force_filter = None
+    filter_clear = False
+    for i, opt in enumerate(args):
+        if opt in ("--filter", "-F"):
+            if i + 1 < len(args) and not args[i + 1].startswith("-"):
+                force_filter = args[i + 1]
+            else:
+                filter_clear = True  # --filter sans argument = reset
+            break
+
+    # Nettoyage des args pour task (on retire --filter/-F et sa valeur éventuelle)
+    user_filter = []
+    skip_next = False
+    for opt in args:
+        if skip_next:
+            skip_next = False
+            continue
+        if opt in ("--filter", "-F"):
+            skip_next = True
+            continue
+        if opt in ("-d", "--duration", "-n", "--natural", "-b", "--blocked", "-f", "--free"):
+            continue
+        user_filter.append(opt)
 
     if force_duration:
         use_duration_sort = True
@@ -609,13 +638,21 @@ if __name__ == "__main__":
     else:
         show_blocked = (last_block == "show")
 
+    if filter_clear:
+        persistent_filter = ""
+        state["filter"] = ""
+    elif force_filter is not None:
+        persistent_filter = force_filter
+        state["filter"] = force_filter
+    else:
+        persistent_filter = last_filter
 
     save_state(state)
 
-    all_tasks = get_tasks(user_filter)
+    all_tasks = get_tasks(user_filter, persistent_filter=persistent_filter)
 
     #if not show_blocked:
     #    all_tasks = [t for t in all_tasks if not is_blocked(t)]
 
     quadrants = classify_tasks(all_tasks,sort_by_duration=use_duration_sort)
-    display_matrix(quadrants, sort_by_duration=use_duration_sort, show_blocked=show_blocked)
+    display_matrix(quadrants, sort_by_duration=use_duration_sort, show_blocked=show_blocked, persistent_filter=persistent_filter)
