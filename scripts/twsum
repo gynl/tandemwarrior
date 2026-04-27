@@ -12,60 +12,27 @@ Options (mêmes que tw2ics) :
 """
 
 import argparse
-import json
-import re
-import subprocess
 import sys
-from datetime import date, datetime, timedelta, timezone
-from zoneinfo import ZoneInfo
+from datetime import datetime, timedelta, timezone
 
 from rich.console import Console
 from rich.table import Table
 from rich import box
 from rich.text import Text
 
-LOCAL_TZ = ZoneInfo("Europe/Brussels")
-
-TAG_PREFIX_CATEGORY = "--"
-TAG_PREFIX_DESC     = "-TW-"
+from twlib import (
+    LOCAL_TZ, TAG_PREFIX_CATEGORY, TAG_PREFIX_DESC,
+    parse_tw_time, parse_pause,
+    run_timewarrior, filter_by_tags,
+    extend_pomodoro, adjust_entries,
+)
 
 console = Console()
 
 
 # ---------------------------------------------------------------------------
-# Parsing / utilitaires
+# Helpers d'affichage
 # ---------------------------------------------------------------------------
-
-def parse_tw_time(s: str) -> datetime:
-    return datetime.fromisoformat(s.replace("Z", "+00:00"))
-
-
-def parse_pause(spec: str) -> tuple[int, int, timedelta]:
-    m = re.fullmatch(
-        r"(\d{1,2}):(\d{2})PT(?:(\d+)H)?(?:(\d+)M)?",
-        spec.strip(),
-    )
-    if not m:
-        raise argparse.ArgumentTypeError(
-            f"Format de pause invalide : {spec!r}. "
-            "Attendu : HH:MMPTxxM  ex. 12:00PT45M"
-        )
-    h, mn    = int(m.group(1)), int(m.group(2))
-    iso_h    = int(m.group(3) or 0)
-    iso_m    = int(m.group(4) or 0)
-    duration = timedelta(hours=iso_h, minutes=iso_m)
-    if duration == timedelta(0):
-        raise argparse.ArgumentTypeError("La durée de pause ne peut pas être nulle.")
-    return h, mn, duration
-
-
-def pause_trigger_utc(ref_utc: datetime, trigger_h: int, trigger_m: int) -> datetime:
-    ref_local = ref_utc.astimezone(LOCAL_TZ)
-    trigger_local = ref_local.replace(
-        hour=trigger_h, minute=trigger_m, second=0, microsecond=0,
-    )
-    return trigger_local.astimezone(timezone.utc)
-
 
 def fmt_hms(td: timedelta) -> str:
     total = max(0, int(td.total_seconds()))
@@ -78,88 +45,6 @@ def fmt_time(dt: datetime) -> str:
     local = dt.astimezone(LOCAL_TZ)
     return local.strftime("%-H:%M:%S")
 
-
-# ---------------------------------------------------------------------------
-# Pipeline de traitement
-# ---------------------------------------------------------------------------
-
-def run_timewarrior(date_str: str) -> list[dict]:
-    try:
-        result = subprocess.run(
-            ["timew", "export", date_str],
-            check=True, stdout=subprocess.PIPE, text=True,
-        )
-    except subprocess.CalledProcessError as e:
-        print(f"Erreur lors de l'appel à timewarrior : {e}", file=sys.stderr)
-        sys.exit(1)
-    return json.loads(result.stdout)
-
-
-def filter_by_tags(entries: list[dict], tags: list[str]) -> list[dict]:
-    if not tags:
-        return entries
-    prefixed = {f"{TAG_PREFIX_CATEGORY}{t}" for t in tags}
-    return [e for e in entries if prefixed.intersection(e.get("tags", []))]
-
-
-def extend_pomodoro(entry: dict) -> dict:
-    if "end" not in entry:
-        return entry
-    start   = parse_tw_time(entry["start"])
-    end     = parse_tw_time(entry["end"])
-    minutes = int((end - start).total_seconds() // 60)
-    bonus_map = [5, 5, 5, 15]
-    bonus = 0
-    if minutes > 0:
-        bonus += bonus_map[0]
-    for i in range(1, len(bonus_map)):
-        if minutes >= (i + 1) * 15:
-            bonus += bonus_map[i]
-    new_entry = entry.copy()
-    new_entry["end"] = (end + timedelta(minutes=bonus)).isoformat()
-    return new_entry
-
-
-def adjust_entries(
-    entries: list[dict],
-    pause: tuple[int, int, timedelta] | None = None,
-) -> list[dict]:
-    adjusted   = []
-    prev_end: datetime | None = None
-    pause_done = False
-
-    for entry in entries:
-        new_entry = entry.copy()
-        if "end" not in entry:
-            prev_end = datetime.now(tz=timezone.utc)
-            adjusted.append(new_entry)
-            continue
-        start    = parse_tw_time(entry["start"])
-        end      = parse_tw_time(entry["end"])
-        duration = end - start
-        if prev_end is None:
-            prev_end = end
-            adjusted.append(new_entry)
-            continue
-        if pause and not pause_done:
-            trigger_h, trigger_m, pause_duration = pause
-            trigger = pause_trigger_utc(prev_end, trigger_h, trigger_m)
-            if prev_end >= trigger:
-                prev_end  = prev_end + pause_duration
-                pause_done = True
-        new_start = prev_end + timedelta(minutes=1)
-        new_end   = new_start + duration
-        new_entry["start"] = new_start.isoformat()
-        new_entry["end"]   = new_end.isoformat()
-        prev_end = new_end
-        adjusted.append(new_entry)
-
-    return adjusted
-
-
-# ---------------------------------------------------------------------------
-# Extraction des champs d'affichage
-# ---------------------------------------------------------------------------
 
 def week_num(dt: datetime) -> int:
     return dt.astimezone(LOCAL_TZ).isocalendar()[1]
@@ -352,4 +237,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-
