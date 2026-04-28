@@ -7,7 +7,7 @@ tt() {
       current_pane=$(tmux display-message -p "#{pane_index}")
       if [ "$current_session" = "tasking" ] && [ "$current_window" = "0" ] && [ "$current_pane" = "1" ]; then
           tmux send-keys -t tasking:0.0 C-u "clear -x" C-m
-          tmux send-keys -t tasking:0.0 C-u "eisenhower $@" C-m
+          tmux send-keys -t tasking:0.0 C-u "eisenhower ${cmd% }" C-m
           return
       fi
   fi
