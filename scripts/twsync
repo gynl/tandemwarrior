@@ -1,0 +1,50 @@
+#!/bin/bash
+# twsync — Synchronisation timewarrior via Git
+
+set -euo pipefail
+
+TIMEW_DATA="${HOME}/.timewarrior/data"  # adapte si besoin
+REMOTE="origin"
+BRANCH="master"
+LOG="${HOME}/.timew-sync.log"
+HOSTNAME=$(hostname)
+
+log() {
+    echo "[$(date +%Y%m%dT%H%M%S)] [$HOSTNAME] $*" | tee -a "$LOG"
+}
+
+cd "$TIMEW_DATA"
+
+# --- 1. Committer les changements locaux ---
+git add -A
+if ! git diff --cached --quiet; then
+    git commit -m "auto-sync $HOSTNAME $(date +%Y%m%dT%H%M%S)"
+    log "Commit local effectué"
+else
+    log "Rien à committer"
+fi
+
+# --- 2. Pull avec rebase ---
+if ! git pull --rebase "$REMOTE" "$BRANCH" >> "$LOG" 2>&1; then
+    log "CONFLIT détecté au pull — sauvegarde sur branche de conflit"
+
+    # Annuler le rebase proprement
+    git rebase --abort
+
+    # Créer une branche de conflit horodatée
+    CONFLICT_BRANCH="conflict/${HOSTNAME}-$(date +%Y%m%dT%H%M%S)"
+    git checkout -b "$CONFLICT_BRANCH"
+    git push "$REMOTE" "$CONFLICT_BRANCH" >> "$LOG" 2>&1
+
+    # Revenir sur master
+    git checkout "$BRANCH"
+
+    log "ATTENTION : conflit sauvegardé sur la branche '$CONFLICT_BRANCH'"
+    log "ATTENTION : résolution manuelle requise → git merge $CONFLICT_BRANCH"
+    log "ATTENTION : données locales inchangées, aucune perte"
+    exit 1
+fi
+
+# --- 3. Push ---
+git push "$REMOTE" "$BRANCH" >> "$LOG" 2>&1
+log "Synchro OK"
