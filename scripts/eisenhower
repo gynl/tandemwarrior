@@ -585,6 +585,29 @@ if __name__ == "__main__":
     #user_filter = [opt for opt in user_filter if opt not in ("-e","--duration")]
     args = sys.argv[1:]
 
+    if any(opt in ("--help", "-h") for opt in args):
+        print("""
+    Usage : eisenhower [OPTIONS] [FILTRES TASKWARRIOR]
+
+    Options :
+      -d, --duration      Trier par durée (persistant)
+      -n, --natural       Trier par urgence (persistant, défaut)
+      -b, --blocked       Afficher les tâches bloquées (persistant)
+      -f, --free          Masquer les tâches bloquées (persistant)
+      -F, --filter VAL    Filtre persistant (ex: +OVERDUE, "+READY and -OVERDUE")
+      -F, --filter        Sans valeur : réinitialise le filtre persistant
+      -h, --help          Afficher cette aide
+
+    Exemples :
+      eisenhower                        Affichage normal
+      eisenhower +OVERDUE               Filtre one-shot taskwarrior
+      eisenhower --filter +OVERDUE      Filtre persistant (sauvegardé)
+      eisenhower --filter               Réinitialise le filtre persistant
+      eisenhower -d                     Tri par durée
+      eisenhower -f                     Masquer les bloquées
+    """)
+        sys.exit(0)
+
     state = load_state()
     last_sort = state.get("sort", "natural")  # défaut historique
     last_block = state.get("blocked", "show")
