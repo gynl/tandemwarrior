@@ -9,6 +9,8 @@ BRANCH="master"
 LOG="${HOME}/.timew-sync.log"
 HOSTNAME=$(hostname)
 
+echo "[$(date)] HOME=$HOME USER=$USER TIMEW_DATA=$TIMEW_DATA" >> /tmp/twsync-debug.log 2>&1
+
 log() {
     echo "[$(date +%Y%m%dT%H%M%S)] [$HOSTNAME] $*" | tee -a "$LOG"
 }
