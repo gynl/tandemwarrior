@@ -29,6 +29,7 @@ import json
 import sys
 import subprocess
 import isodate
+import hashlib
 from datetime import datetime, timedelta
 from dateutil import parser as dtparser
 from rich.console import Console
@@ -43,6 +44,49 @@ from pathlib import Path
 
 console = Console()
 STATE_FILE = Path.home() / ".cache" / "eisenhower" / "state.json"
+
+# Palette pour les filets de groupes de projets
+# Correspond aux mêmes indices ANSI 256 que tw2graph, mais en noms Rich
+PROJECT_COLORS = [
+    "color(28)",   # vert forêt
+    "color(38)",   # cyan ardoise
+    "color(160)",  # rouge brique
+    "color(202)",  # orange brûlé
+    "color(57)",   # violet doux
+    "color(33)",   # bleu acier
+    "color(136)",  # ocre doré
+    "color(126)",  # prune
+    "color(64)",   # olive
+    "color(95)",   # rose vieux
+    "color(69)",   # bleu pervenche
+    "color(72)",   # vert sauge
+    "color(104)",  # lavande
+    "color(131)",  # terracotta
+    "color(37)",   # sarcelle
+    "color(61)",   # indigo
+    "color(185)",  # jaune paille
+    "color(175)",  # rose pâle
+    "color(24)",   # bleu nuit
+    "color(101)",  # kaki
+    "color(166)",  # orange terre
+    "color(29)",   # vert mousse
+    "color(91)",   # violet profond
+    "color(109)",  # bleu gris
+    "color(138)",  # beige rosé
+    "color(30)",   # canard
+    "color(197)",  # framboise
+]
+
+def project_color(project: str) -> str:
+    """Couleur Rich dérivée du nom de projet par golden ratio hashing.
+    Même algorithme que color_for_key() dans tw2graph."""
+    n = len(PROJECT_COLORS)
+    if not project:
+        return "white"
+    raw   = int(hashlib.sha256(project.encode()).hexdigest()[:16], 16)
+    PHI64 = 0x9E3779B97F4A7C15
+    idx   = (raw * PHI64 & 0xFFFFFFFFFFFFFFFF) % n
+    return PROJECT_COLORS[idx]
 
 def load_state():
     try:
@@ -390,7 +434,8 @@ def build_table(tasks, title, color, sort_by_duration=False):
             #best_pri = min((t[5] for t in group_tasks), key=lambda p: max_pri_order.get(p, 4))
             # pri_symbol_hdr = {"H": "↑", "M": " ", "L": "↓"}.get(best_pri, " ")
             urg_id_hdr = f""
-            desc_hdr = f"[bold]┌─┤ {group_proj}[/bold] │"
+            proj_col = project_color(group_proj)
+            desc_hdr = f"[{proj_col}]┌─┨[/] [white][bold]{group_proj}[/bold][{proj_col}] ┃[/{proj_col}] "
             table.add_row("", "", "", desc_hdr)
         i = 0
         for tid, desc, urg, duration, motivation, pri, blocked, blocking, started, tags, due, sch, rap, somme, annotations, project, reference, anchor, cp in group_tasks:
@@ -457,11 +502,12 @@ def build_table(tasks, title, color, sort_by_duration=False):
 
             # Colonne 4 : description et infos complémentaires
             # En mode sous-groupe : pas de nom de projet, préfixe ↪
+            proj_col = project_color(group_proj or project or "")
             if is_group:
                 proj = ''
-                subgroup_prefix = "[white]└─[/white]  ↳ " if is_last else "[white]│[/white]   ↳ "
+                subgroup_prefix = f"[{proj_col}]└─[/{proj_col}]  ↳ " if is_last else f"[{proj_col}]│[/{proj_col}]   ↳ "
             else:
-                proj = (f"[white]╶─┤ {project} │ [/white] ") if project else ''
+                proj = (f"[{proj_col}]┃ [bold]{project}[/bold] ┃ [/{proj_col}] ") if project else ''
                 subgroup_prefix = ""
             ref = (f"[reverse dim] {reference} [/reverse dim]") if reference else ''
 
