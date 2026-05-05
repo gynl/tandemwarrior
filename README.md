@@ -1,20 +1,35 @@
 # tasking
 
-Configuration personnelle et outils pour [Taskwarrior](https://taskwarrior.org/) et [Timewarrior](https://timewarrior.net/) : configs, hooks, scripts et alias shell.
+Personal configuration and toolset for [Taskwarrior](https://taskwarrior.org/) and [Timewarrior](https://timewarrior.net/): configs, hooks, scripts, and shell utilities.
+
+> This is a personal setup, not a framework. It reflects an opinionated workflow and may require adaptation to your own environment.
 
 ---
 
-## Prérequis
+## Overview
 
-- **[Taskwarrior](https://taskwarrior.org/)** ≥ 3.x  
+`tasking` ties together Taskwarrior and Timewarrior into a cohesive daily workflow:
+
+- **Unified task/time tracking** — starting or stopping a task in Taskwarrior automatically triggers Timewarrior, with context and task tags propagated automatically.
+- **Eisenhower matrix** — a rich terminal view of tasks organized by priority and urgency.
+- **Quality control** — interactive review of tasks lacking priority, due date, or other required attributes.
+- **Timewarrior reports** — visual timeline, ICS export, and summary with Pomodoro and schedule adjustment options.
+- **Multi-machine sync** — Timewarrior data is synchronized across machines via Git (or any file-sync service on mobile).
+- **Planning view** — HTML planner generated from task data, displayed in the browser.
+
+---
+
+## Prerequisites
+
+- **[Taskwarrior](https://taskwarrior.org/)** ≥ 3.x
 - **[Timewarrior](https://timewarrior.net/)** ≥ 1.9
-- **Python 3** avec les dépendances suivantes :
-  ```
+- **Python 3** with the following packages:
+  ```bash
   pip install rich isodate python-dateutil icalendar
   ```
-- **[Taskwarrior Nautical](https://github.com/catanadj/taskwarrior-nautical)** (pour `config-nautical.toml`) — optionnel
-- **tmux** — optionnel, utilisé par `start.sh` et plusieurs scripts
-- **jq** — utilisé par `tren` dans `task_functions.sh`
+- **tmux** — optional, used by `start.sh` and several scripts
+- **jq** — used by `tren` in `task_functions.sh`
+- **[Taskwarrior Nautical](https://github.com/catanadj/taskwarrior-nautical)** — optional, for `config-nautical.toml`
 
 ---
 
@@ -24,32 +39,29 @@ Configuration personnelle et outils pour [Taskwarrior](https://taskwarrior.org/)
 git clone https://github.com/gynl/tasking.git ~/tasking
 ```
 
-### 1. Symlinks de configuration
+### 1. Configuration symlinks
 
 ```bash
-ln -sf ~/tasking/configs/taskrc ~/.taskrc 
+ln -sf ~/tasking/configs/taskrc ~/.taskrc
 ln -sf ~/tasking/configs/config-nautical.toml ~/config-nautical.toml
 ln -sf ~/tasking/shell/start.sh ~/start.sh
 ```
 
-> ⚠️ `taskrc` référence `~/.taskrc_credentials` (ligne `include ~/.taskrc_credentials`).  
-> Créez ce fichier séparément pour y placer vos identifiants de synchronisation (ex. Taskserver). Il ne doit **pas** être versionné.
+> ⚠️ `taskrc` includes `~/.taskrc_credentials` for sync credentials (e.g. Taskserver). Create that file separately — it must **not** be committed to version control.
 
-### 2. Hooks Taskwarrior
-
-Créer des liens symboliques ou copiez les hooks dans le répertoire de hooks de Taskwarrior (`~/.task/hooks/`) et rendez-les exécutables :
+### 2. Taskwarrior hooks
 
 ```bash
-chmod +x ~/.task/hooks/*.py
+chmod +x ~/tasking/hooks/*.py
 for event in on-add on-modify; do
   ln -sf ~/tasking/hooks/on-addORmodify.normalize-priority.py ~/.task/hooks/${event}.normalize-priority.py
-  ln -sf ~/tasking/hooks/on-addOrModify.est-to-duration.py    ~/.task/hooks/${event}.est-to-duration.py
+  ln -sf ~/tasking/hooks/on-addORmodify.est-to-duration.py    ~/.task/hooks/${event}.est-to-duration.py
 done
 ```
 
-### 3. PATH et sources shell
+### 3. Shell integration
 
-Ajoutez ces lignes à votre `~/.bashrc` (ou `~/.zshrc`) :
+Add the following to your `~/.bashrc` or `~/.zshrc`:
 
 ```bash
 export PATH="$HOME/tasking/scripts:$PATH"
@@ -57,70 +69,210 @@ source "$HOME/tasking/shell/aliases"
 source "$HOME/tasking/shell/task_functions.sh"
 ```
 
-### 4. Variable d'environnement (optionnel)
+### 4. Machine tag (optional)
 
-`TASKW_PC_TAG` est utilisé par les exports pour identifier la source.
+`TASKW_PC_TAG` is used by some export scripts to identify the source machine:
 
 ```bash
-export TASKW_PC_TAG="desktop"   # ou "laptop", etc.
+export TASKW_PC_TAG="desktop"   # or "laptop", "server", etc.
 ```
-### 5. Synchronisation Timewarrior multi-postes (optionnel)
-`taskw` supporte un usage multi-machines: démarrer une tâche sur le PC, l’arrêter depuis un smartphone (Termux), &c.
 
-Chaque session Timewarrior est taguée avec:
-- `--<context>` — Contexte Taskwarrior actif au démarrage (`--home`, `--pro`, &c.); absent si aucun contexte n’est actif
-- `-TW-` — Identifiant court de la tâche Taskwarrior (8 premiers caractères de l’UUID)
-- Description Taskwarrior
+### 5. Timewarrior multi-machine sync (optional)
 
-Synchronisez `~/.timewarrior` entre vos postes via service cloud, Syncthings ou équivalent. Sur mobile, FolderSync convient. Le dossier est leger, un intervalle de 5 minutes est suffisant dans la plupart des cas.
+`taskw` supports multi-machine use: start a task on your desktop, stop it from a phone (Termux), etc.
 
+Each Timewarrior interval is tagged with:
+- `--<context>` — active Taskwarrior context at start time (`--home`, `--pro`, etc.)
+- `-TW-<uuid8>` — first 8 characters of the Taskwarrior task UUID
+- The task description
+
+Sync `~/.timewarrior` between machines using Git (`twsync`), Syncthing, or a cloud folder. On Android, FolderSync works well. The data directory is lightweight; a 5-minute sync interval is usually sufficient.
 
 ---
 
-## Structure
+## Repository structure
 
 ```
 tasking/
 ├── configs/
-│   ├── taskrc              # Configuration Taskwarrior principale
-│   ├── taskrc_mobile       # Variante mobile (allégée)
+│   ├── taskrc              # Main Taskwarrior configuration
+│   ├── taskrc_mobile       # Lightweight mobile variant (e.g. Termux)
 │   └── config-nautical.toml
 ├── hooks/
-│   ├── on-addORmodify-normalize-priority.py  # Normalise la casse de la priorité
-│   └── on-addORmodify.est-to-duration.py     # Convertit l'UDA `est` (×15 min) en `duration` ISO 8601
+│   ├── on-addORmodify.normalize-priority.py   # Normalizes priority casing (h → H, etc.)
+│   └── on-addORmodify.est-to-duration.py      # Converts UDA `est` to ISO 8601 `duration`
 ├── scripts/
-│   ├── eisenhower      # Affichage matriciel des tâches (priorité × urgence)
-│   ├── taskctrl        # Vérification interactive de la qualité des tâches (priorité, échéance, &c.)
-│   ├── taskfollow      # Suivi en temps réel des tâches actives (rich + live)
-│   ├── taskw           # Wrapper task + timew (start/stop synchronisés)
-│   ├── tpurge          # Suppression + purge de tâches en une commande
-│   ├── tw2graph        # Export Timewarrior → graphique (gnuplot/terminal)
-│   ├── tw2ics          # Export Timewarrior → fichier .ics (calendrier)
+│   ├── eisenhower      # Eisenhower matrix display (priority × urgency)
+│   ├── taskctrl        # Interactive task quality review (priority, due date, etc.)
+│   ├── taskfollow      # Live view of active tasks (Rich + Live)
+│   ├── taskreport      # Work session report from Taskwarrior annotations
+│   ├── taskw           # task + timew wrapper (synchronized start/stop/done)
+│   ├── tplanner        # HTML planner generated from task export
+│   ├── tpurge          # Delete and purge tasks in one command
+│   ├── tquickreview    # Morning review: overdue scheduled tasks + stale tasks
+│   ├── tw2graph        # Timewarrior → colored terminal timeline
+│   ├── tw2ics          # Timewarrior → .ics calendar export
+│   ├── twlib.py        # Shared library for tw2graph, tw2ics, twsum
+│   ├── twsum           # Timewarrior summary with adjusted schedule columns
+│   └── twsync          # Git-based Timewarrior sync script
 ├── shell/
-│   ├── aliases         # Alias Taskwarrior/Timewarrior
-│   ├── task_functions.sh  # Fonctions shell (tt, twait, tbef, turg, tren…)
-│   └── start.sh        # Lancement d'une session tmux préconfigurée
-└── install             # Notes d'installation (ce fichier)
+│   ├── aliases             # Taskwarrior/Timewarrior aliases
+│   ├── task_functions.sh   # Shell functions (tt, twait, tbef, turg, tren, …)
+│   └── start.sh            # Launch a preconfigured tmux session
+└── win/
+    ├── TaskwarriorAutoUpdate.xml  # Windows Task Scheduler config for WSL sync
+    ├── tasksync.vbs               # VBScript wrapper for silent WSL execution
+    └── readme.md
 ```
 
 ---
 
-## Utilisation rapide
+## Hooks
 
-| Commande | Description |
-|----------|-------------|
-| `tt`               | Affiche la matrice Eisenhower + résumé |
-| `t <id>`           | Alias pour `taskw` (start/stop avec sync Timewarrior) |
-| `ta <desc>`        | Ajouter une tâche |
-| `tr`               | Lancer `taskctrl` (vérification qualité des tâches) |
-| `tpurge <id>`      | Supprimer et purger une tâche définitivement |
-| `turg <desc>`      | Créer une tâche urgente et la démarrer immédiatement |
-| `tren <id> <desc>` | Renomme une tâche dans taskwarrior et timewarrior |
-| `tw2ics --date YYYY-MM-DD` | Générer un `.ics` depuis Timewarrior |
-| `start.sh`         | Ouvrir la session tmux de travail |
+### `on-addORmodify.normalize-priority.py`
+
+Normalizes the `priority` UDA on every add or modify: `h` → `H`, `m` → `M`, etc. Rejects invalid values with a clear error message. Works transparently with the Taskwarrior hook protocol (handles both `on-add` and `on-modify` modes from a single file via symlinks).
+
+### `on-addORmodify.est-to-duration.py`
+
+Converts the custom UDA `est` into an ISO 8601 `duration` field. Accepts two formats:
+
+- **Integer** (e.g. `est:3`) → multiplied by 15 minutes → `duration:PT45M`
+- **Explicit duration** (e.g. `est:2h`, `est:1h30m`, `est:PT90M`) → parsed directly
 
 ---
 
-## Licence
+## Scripts
 
-Voir [LICENSE](LICENSE).
+### `taskw` — unified task/time wrapper
+
+A drop-in replacement for `task` that keeps Timewarrior in sync:
+
+```bash
+taskw <id> start    # starts the task in Taskwarrior and Timewarrior
+taskw <id> stop     # stops both
+taskw <id> done     # stops Timewarrior and marks task done
+taskw track <id> HH:MM - HH:MM   # retroactively track a time range
+taskw track <id> @<N>             # retag an existing Timewarrior interval
+```
+
+Timewarrior intervals are automatically tagged with the task UUID, description, and active context. If running inside the `tasking` tmux session, the Eisenhower matrix is refreshed automatically.
+
+### `eisenhower` — Eisenhower matrix
+
+Displays pending and waiting tasks in a 2×2 matrix (urgency × priority), built with Rich. Supports filtering options and persists display state across calls.
+
+### `taskctrl` — task quality review
+
+Interactively walks through pending tasks and flags issues: missing context tag, no due/scheduled date, etc. Allows inline corrections without leaving the script.
+
+### `taskfollow` — live task monitor
+
+Real-time display (Rich Live) of currently active tasks, with Timewarrior integration status.
+
+### `taskreport` — work session report
+
+Reconstructs work sessions from Taskwarrior annotation history. Useful for end-of-day reporting.
+
+### `tplanner` — HTML planner
+
+Generates an HTML planning view from a `task export` JSON. Supports a custom recurrence engine (`cp:` and `anchor:` UDAs) for recurring task projection. Open in browser with:
+
+```bash
+task alive +p export | tplanner -o /tmp/planner.html && xdg-open /tmp/planner.html
+```
+
+### `tpurge` — delete + purge
+
+Deletes and permanently purges one or more tasks in a single command:
+
+```bash
+tpurge 24,28,b86772e0
+```
+
+Handles already-deleted tasks gracefully, and resolves both numeric IDs and UUIDs.
+
+### `tquickreview` — morning review
+
+Two-section interactive review:
+1. Tasks with the most overdue `scheduled` date (configurable count)
+2. Tasks not modified for the longest time
+
+Offers rescheduling options (tomorrow, +3 days, +1 week, etc.) or deletion.
+
+### `tw2ics` — Timewarrior to ICS
+
+Exports a day's Timewarrior entries to a `.ics` calendar file. Options:
+
+| Option | Description |
+|--------|-------------|
+| `--date YYYY-MM-DD` | Target date (default: today) |
+| `--pomodoro` / `-p` | Add Pomodoro time bonus to each entry |
+| `--adjust` / `-a` | Pack entries back-to-back |
+| `--pause HH:MMPTxxM` | Insert a midday break when adjusting |
+| `--tags TAG` | Inclusive filter by tag (repeatable, OR logic) |
+
+### `tw2graph` — Timewarrior timeline
+
+Renders a colored terminal timeline of Timewarrior entries for one day or a date range. Shares the same options as `tw2ics`. Tasks with the same `-TW-` identifier share a color across the timeline.
+
+### `twsum` — enriched summary
+
+Displays a Timewarrior summary similar to `timew sum`, with extra columns showing adjusted start/end times. Shares options with `tw2ics`.
+
+### `twsync` — Git-based Timewarrior sync
+
+Commits local Timewarrior data changes and syncs with a remote Git repository (pull with rebase, then push). Conflict branches are saved automatically with a timestamped name.
+
+---
+
+## Shell functions and aliases
+
+### Key aliases
+
+| Alias | Expands to |
+|-------|-----------|
+| `t` | `taskw` |
+| `ta` | `taskw add` |
+| `tc` | `task context` |
+| `tcp` / `tch` | Switch to `pro` / `home` context |
+| `td` | Tasks due or scheduled today + active |
+| `tl` | Tasks due or scheduled later |
+| `tr` | `taskctrl` (quality review) |
+| `tas` | `task sync` |
+| `tis` | `twsync` |
+| `ts` | `task sync && twsync` |
+| `teod` | End-of-day: timesheet + summary + gaps |
+| `tics` | Export today's Timewarrior to ICS |
+| `ticsp` | Same, filtered to `pro` context with Pomodoro and lunch break |
+| `tdayp` | Terminal timeline for today (pro context) |
+| `tplanp` / `tplanh` | Open HTML planner for `pro` / `home` context |
+
+### Key shell functions
+
+| Function | Description |
+|----------|-------------|
+| `tt [args]` | Eisenhower matrix + task summary; refreshes the tmux pane if in session |
+| `twait <id> <desc>` | Create a blocker task and make `<id>` depend on it |
+| `tbef <id> <desc>` | Create a prerequisite task and add it as a dependency of `<id>` |
+| `tblb <id>` | List tasks blocked by `<id>` |
+| `tdead <id>` | Mark a task as `+dead`, remove due/scheduled, set priority L |
+| `turg <desc>` | Create an urgent task and start it immediately |
+| `tren <id> <desc>` | Rename a task in both Taskwarrior and Timewarrior |
+
+---
+
+## Windows / WSL
+
+The `win/` directory contains helpers for running `twsync` automatically under Windows via the Task Scheduler, without opening a terminal window:
+
+- `tasksync.vbs` — VBScript wrapper that calls the sync script silently via WSL
+- `TaskwarriorAutoUpdate.xml` — importable Task Scheduler definition
+
+See `win/readme.md` for setup instructions.
+
+---
+
+## License
+
+[GPL-3.0](LICENSE)
