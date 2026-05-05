@@ -117,7 +117,7 @@ tasking/
 │   └── twsync          # Git-based Timewarrior sync script
 ├── shell/
 │   ├── aliases             # Taskwarrior/Timewarrior aliases
-│   ├── task_functions.sh   # Shell functions (tt, twait, tbef, turg, tren, …)
+│   ├── task_functions.sh   # Shell functions (tt, twait, tbef, turg, tren, twreg …)
 │   └── start.sh            # Launch a preconfigured tmux session
 └── win/
     ├── TaskwarriorAutoUpdate.xml  # Windows Task Scheduler config for WSL sync
@@ -259,6 +259,7 @@ Commits local Timewarrior data changes and syncs with a remote Git repository (p
 | `tdead <id>` | Mark a task as `+dead`, remove due/scheduled, set priority L |
 | `turg <desc>` | Create an urgent task and start it immediately |
 | `tren <id> <desc>` | Rename a task in both Taskwarrior and Timewarrior |
+| `twreg <plage> <regex>` | Get timew sum report filtered by regex |
 
 ---
 

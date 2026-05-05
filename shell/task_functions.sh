@@ -183,5 +183,22 @@ tren() {
       tt
   fi
 }
+twreg() {
+    local search="${!#}"
+    local range=""
 
+    if [ "$#" -gt 1 ]; then
+        range="${@:1:(($#-1))}"
+    fi
 
+    # 1. Extraction des IDs (on filtre strictement ceux qui commencent par @)
+    local ids=$(timew summary $range :ids 2>/dev/null | grep -i "$search" | awk '{print $1}' | grep '^@')
+
+    if [ -z "$ids" ]; then
+        # Ici on utilise des doubles guillemets et on évite l'apostrophe piégeuse
+        echo "Aucun intervalle trouvé pour [$search] dans la plage sélectionnée."
+    else
+        # 2. Affichage final (uniquement les IDs pour éviter le conflit de filtre)
+        timew summary $ids
+    fi
+}
