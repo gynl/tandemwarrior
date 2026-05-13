@@ -74,15 +74,14 @@ else
         log "Synchro OK (mode phone — vérifier branche $CONFLICT_BRANCH si besoin)"
 
     else
-        # --- Mode PC : on sauvegarde, on laisse la main à l'utilisateur ---
-        git checkout -b "$CONFLICT_BRANCH" >> "$LOG" 2>&1
-        git push "$REMOTE" "$CONFLICT_BRANCH" >> "$LOG" 2>&1
-        git checkout "$BRANCH" >> "$LOG" 2>&1
-
-        log "ATTENTION : conflit sauvegardé sur la branche '$CONFLICT_BRANCH'"
-        log "ATTENTION : résolution manuelle requise :"
-        log "ATTENTION :   git merge $CONFLICT_BRANCH   # fusionner"
-        log "ATTENTION :   git push $REMOTE $BRANCH     # puis pousser"
+        # --- Mode PC : on laisse la main à l'utilisateur ---
+        log "ATTENTION : branches divergées, résolution manuelle requise"
+        log "ATTENTION : dans ~/.timewarrior/data, exécuter :"
+        log "ATTENTION :   git merge origin/master   # fusionner la version remote"
+        log "ATTENTION :   git mergetool             # résoudre les conflits dans vim"
+        log "ATTENTION :   git commit                # valider la fusion"
+        log "ATTENTION :   git push origin master    # pousser"
+        log "ATTENTION : Dans vim : garder toutes les lignes 'inc ...' des deux côtés, puis :wqa"
         exit 1
     fi
 fi
