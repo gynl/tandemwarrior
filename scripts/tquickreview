@@ -148,10 +148,12 @@ def display_task_row(t: dict, extra: str = "") -> None:
     desc = t.get("description", "")
     proj = t.get("project", "")
     prio = prio_style(t.get("priority", ""))
+    due = t.get("due","")
+    sch = t.get("scheduled", "")
     tags = " ".join(f"[dim]+{x}[/dim]" for x in (t.get("tags") or [])
                     if x and x not in ("h", "p", "next", "rec", "dead"))
 
-    console.print(f"  [bold cyan]#{uid}[/bold cyan]  {prio}  {desc}", end="")
+    console.print(f"  [bold cyan]#{uid}[/bold cyan]  {prio}  {desc} s:{sch} d:{due}", end="")
     if proj:
         console.print(f"  [dim magenta][{proj}][/dim magenta]", end="")
     if tags:

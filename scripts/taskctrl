@@ -57,6 +57,10 @@ def check_task(task):
     if "priority" not in task:
         issues.append("[chartreuse4][reverse] → [/reverse] Priorité manquante[/] pri:")
 
+    # 5. Vérifie la motivation
+    if "motivation" not in task:
+        issues.append("[yellow4][reverse] → [/reverse] motivation manquante[/] mot:")
+
 
     return issues
 
