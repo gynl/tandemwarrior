@@ -1,52 +1,90 @@
 #!/bin/bash
 # twsync — Synchronisation timewarrior via Git
+#
+# Variable d'environnement :
+#   TWSYNC_MODE=pc     (défaut) → conflit sauvegardé, résolution manuelle
+#   TWSYNC_MODE=phone  → en cas de conflit, on prend la version remote sans bloquer
 
 set -euo pipefail
 
-TIMEW_DATA="${HOME}/.timewarrior/data"  # adapte si besoin
+TIMEW_DATA="${HOME}/.timewarrior/data"
 REMOTE="origin"
 BRANCH="master"
 LOG="${HOME}/.timew-sync.log"
 HOSTNAME=$(hostname)
-
-echo "[$(date)] HOME=$HOME USER=$USER TIMEW_DATA=$TIMEW_DATA" >> /tmp/twsync-debug.log 2>&1
+MODE="${TWSYNC_MODE:-pc}"
 
 log() {
     echo "[$(date +%Y%m%dT%H%M%S)] [$HOSTNAME] $*" | tee -a "$LOG"
 }
 
+log "=== Début synchro (mode: $MODE) ==="
 cd "$TIMEW_DATA"
 
 # --- 1. Committer les changements locaux ---
 git add -A
 if ! git diff --cached --quiet; then
-    git commit -m "auto-sync $HOSTNAME $(date +%Y%m%dT%H%M%S)"
+    git commit -m "auto-sync $HOSTNAME $(date +%Y%m%dT%H%M%S)" >> "$LOG" 2>&1
     log "Commit local effectué"
 else
     log "Rien à committer"
 fi
 
-# --- 2. Pull avec rebase ---
-if ! git pull --rebase "$REMOTE" "$BRANCH" >> "$LOG" 2>&1; then
-    log "CONFLIT détecté au pull — sauvegarde sur branche de conflit"
+# --- 2. Fetch du remote (sans merge) ---
+git fetch "$REMOTE" "$BRANCH" >> "$LOG" 2>&1
 
-    # Annuler le rebase proprement
-    git rebase --abort
+# --- 3. Vérifier si les branches ont divergé ---
+LOCAL=$(git rev-parse HEAD)
+REMOTE_SHA=$(git rev-parse "$REMOTE/$BRANCH")
+BASE=$(git merge-base HEAD "$REMOTE/$BRANCH")
 
-    # Créer une branche de conflit horodatée
+if [ "$LOCAL" = "$REMOTE_SHA" ]; then
+    log "Déjà à jour"
+
+elif [ "$LOCAL" = "$BASE" ]; then
+    # Fast-forward possible, pas de conflit
+    git merge --ff-only "$REMOTE/$BRANCH" >> "$LOG" 2>&1
+    log "Fast-forward OK"
+
+elif [ "$REMOTE_SHA" = "$BASE" ]; then
+    # On est en avance sur le remote, simple push
+    git push "$REMOTE" "$BRANCH" >> "$LOG" 2>&1
+    log "Push OK (remote était en retard)"
+
+else
+    # Branches divergées — stratégie selon le mode
+    log "AVERTISSEMENT : branches divergées (local=$LOCAL, remote=$REMOTE_SHA)"
+
     CONFLICT_BRANCH="conflict/${HOSTNAME}-$(date +%Y%m%dT%H%M%S)"
-    git checkout -b "$CONFLICT_BRANCH"
-    git push "$REMOTE" "$CONFLICT_BRANCH" >> "$LOG" 2>&1
 
-    # Revenir sur master
-    git checkout "$BRANCH"
+    if [ "$MODE" = "phone" ]; then
+        # --- Mode téléphone : on sauvegarde le local, on prend le remote ---
+        log "Mode phone : sauvegarde locale sur '$CONFLICT_BRANCH' puis reset sur remote"
 
-    log "ATTENTION : conflit sauvegardé sur la branche '$CONFLICT_BRANCH'"
-    log "ATTENTION : résolution manuelle requise → git merge $CONFLICT_BRANCH"
-    log "ATTENTION : données locales inchangées, aucune perte"
-    exit 1
+        git checkout -b "$CONFLICT_BRANCH" >> "$LOG" 2>&1
+        git push "$REMOTE" "$CONFLICT_BRANCH" >> "$LOG" 2>&1
+        log "Branche locale sauvegardée sur remote : $CONFLICT_BRANCH"
+
+        git checkout "$BRANCH" >> "$LOG" 2>&1
+        git reset --hard "$REMOTE/$BRANCH" >> "$LOG" 2>&1
+        log "Reset sur remote effectué"
+
+        # Push inutile ici (on vient de prendre le remote), mais on s'assure
+        git push "$REMOTE" "$BRANCH" >> "$LOG" 2>&1
+        log "Synchro OK (mode phone — vérifier branche $CONFLICT_BRANCH si besoin)"
+
+    else
+        # --- Mode PC : on sauvegarde, on laisse la main à l'utilisateur ---
+        git checkout -b "$CONFLICT_BRANCH" >> "$LOG" 2>&1
+        git push "$REMOTE" "$CONFLICT_BRANCH" >> "$LOG" 2>&1
+        git checkout "$BRANCH" >> "$LOG" 2>&1
+
+        log "ATTENTION : conflit sauvegardé sur la branche '$CONFLICT_BRANCH'"
+        log "ATTENTION : résolution manuelle requise :"
+        log "ATTENTION :   git merge $CONFLICT_BRANCH   # fusionner"
+        log "ATTENTION :   git push $REMOTE $BRANCH     # puis pousser"
+        exit 1
+    fi
 fi
 
-# --- 3. Push ---
-git push "$REMOTE" "$BRANCH" >> "$LOG" 2>&1
-log "Synchro OK"
+log "=== Fin synchro OK ==="
