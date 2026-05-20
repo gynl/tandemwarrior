@@ -669,6 +669,7 @@ function render(){
             const div = document.createElement('div');
             div.className = 'bl-task';
             div.style.borderColor = (isOverdueSch || isOverdueDue) ? '#e94560' : '#4fc3f7';
+            if (t.cp || t.anchor) div.style.background = 'rgba(246, 201, 14, 0.18)';
             div.draggable = true;
             div.onmousemove = e => showTooltip(e, t);
             div.onmouseleave = hideTooltip;
