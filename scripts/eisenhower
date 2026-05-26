@@ -475,9 +475,9 @@ def build_table(tasks, title, color, sort_by_duration=False):
                 substyle = f"dim {color}"  # "italic black on grey37"
             elif (anchor and anchor != "") or (cp and cp != ""):
                 if "next" in tags:
-                    substyle = "bright_cyan"
-                else:
                     substyle = "cyan1"
+                else:
+                    substyle = "bright_cyan"
             elif "next" in tags:
                 substyle = "yellow1"
             else:
