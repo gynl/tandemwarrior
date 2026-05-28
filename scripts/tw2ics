@@ -100,10 +100,10 @@ def main() -> None:
             "Ex. : 12:00PT45M"
         ),
     )
-    parser.add_argument("--title",    "-t", help="Nom de base du fichier de sortie")
+    parser.add_argument("--title",    "-T", help="Nom de base du fichier de sortie")
     parser.add_argument("--category", "-c", default="logged", help="Catégorie ICS (défaut : logged)")
     parser.add_argument(
-        "--tags", action="append", default=[], metavar="TAG",
+        "--tags", "-t", action="append", default=[], metavar="TAG",
         help="Filtre inclusif (OR), répétable : --tags pro --tags perso",
     )
     args = parser.parse_args()
