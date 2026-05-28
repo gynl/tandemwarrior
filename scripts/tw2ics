@@ -93,7 +93,7 @@ def main() -> None:
         help="Recale les entrées bout à bout",
     )
     parser.add_argument(
-        "--pause", metavar="HH:MMPTxxM",
+        "--pause", "-b", metavar="HH:MMPTxxM",
         help=(
             "Pause à insérer lors du recalage (requiert --adjust). "
             "Format : heure de déclenchement locale + durée ISO 8601. "
