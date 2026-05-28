@@ -63,8 +63,146 @@ def extract_tags_display(tags: list[str]) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Affichage Rich — une colonne par information
+# Définition des colonnes
+#
+# Colonnes toujours visibles : id, tags, mod_start, mod_time
+#
+# Colonnes optionnelles (ordre de priorité d'ajout) :
+#   mod_end, daydate, time, start, end, wk, mod_total, total
+#
+#   "daydate" = colonne fusionnée "Day  Date" (ex. "Wed 2025-01-31")
+#              Remplace les anciennes colonnes Day / Date / Wk séparées.
+#              Si absente, "wk" (seul) peut encore apparaître.
+#
+# Largeurs estimées (contenu + padding 1+1 par défaut de Table) :
+#   id        :  6  (@123  = 4 + 2)
+#   tags      : 24  (min 22 + 2)
+#   mod_start : 11  (9:MM:SS = 7..9 + 2)
+#   mod_time  : 10  (H:MM:SS = 7 + 2 + marge)
+#   mod_end   : 11
+#   daydate   : 17  ("Wed 2025-01-31" = 14 + 2 + marge)  ← remplace day+date+wk
+#   time      : 10
+#   start     : 10
+#   end       : 10
+#   wk        :  7  ("W42" = 3 + 2 + marge)
+#   mod_total : 10
+#   total     : 10
 # ---------------------------------------------------------------------------
+
+COL_WIDTHS = {
+    "id":        6,
+    "tags":      24,
+    "mod_start": 11,
+    "mod_time":  10,
+    "mod_end":   11,
+    "daydate":   17,
+    "time":      10,
+    "start":     10,
+    "end":       10,
+    "wk":         7,
+    "mod_total": 10,
+    "total":     10,
+}
+
+ALWAYS = ["id", "tags", "mod_start", "mod_time"]
+
+OPTIONAL_PRIORITY = [
+    "mod_end", "daydate", "time", "start", "end", "wk", "mod_total", "total"
+]
+
+# Ordre visuel final
+DISPLAY_ORDER = [
+    "wk", "daydate", "id", "tags",
+    "start", "end", "time", "total",
+    "mod_start", "mod_end", "mod_time", "mod_total",
+]
+
+COL_LABELS = {
+    "wk":        "Wk",
+    "daydate":   "Day  Date",
+    "id":        "ID",
+    "tags":      "Tags",
+    "start":     "Start",
+    "end":       "End",
+    "time":      "Time",
+    "total":     "Total",
+    "mod_start": "Mod Start",
+    "mod_end":   "Mod End",
+    "mod_time":  "Mod Time",
+    "mod_total": "Mod Total",
+}
+
+COL_STYLES = {
+    "wk":        "cyan",
+    "daydate":   "cyan",
+    "id":        "yellow",
+    "tags":      "green",
+    "start":     "white",
+    "end":       "white",
+    "time":      "white",
+    "total":     "bold yellow",
+    "mod_start": "magenta",
+    "mod_end":   "magenta",
+    "mod_time":  "magenta",
+    "mod_total": "bold magenta",
+}
+
+COL_JUSTIFY = {
+    "wk":        "left",
+    "daydate":   "left",
+    "id":        "right",
+    "tags":      "left",
+    "start":     "right",
+    "end":       "right",
+    "time":      "right",
+    "total":     "right",
+    "mod_start": "right",
+    "mod_end":   "right",
+    "mod_time":  "right",
+    "mod_total": "right",
+}
+
+TABLE_OVERHEAD = 2
+
+
+def select_columns(terminal_width: int) -> list[str]:
+    """Retourne la liste ordonnée des colonnes à afficher."""
+    budget = terminal_width - TABLE_OVERHEAD
+    used   = sum(COL_WIDTHS[c] for c in ALWAYS)
+    visible = set(ALWAYS)
+
+    for col in OPTIONAL_PRIORITY:
+        if used + COL_WIDTHS[col] <= budget:
+            used += COL_WIDTHS[col]
+            visible.add(col)
+
+    return [c for c in DISPLAY_ORDER if c in visible]
+
+
+# ---------------------------------------------------------------------------
+# Affichage Rich
+# ---------------------------------------------------------------------------
+
+# Clé dans le dict `row` pour chaque colonne affichée
+ROW_KEY = {
+    "wk":        "week",
+    "daydate":   "daydate",
+    "id":        "id",
+    "tags":      "tags",
+    "start":     "start",
+    "end":       "end",
+    "time":      "time",
+    "mod_start": "mod_start",
+    "mod_end":   "mod_end",
+    "mod_time":  "mod_time",
+}
+
+# Colonnes n'affichées que sur la première ligne du groupe journalier
+FIRST_OF_DAY_COLS = {"wk", "daydate"}
+
+# Colonnes n'affichées que sur la dernière ligne du groupe journalier
+LAST_OF_DAY_COLS = {"total", "mod_total"}
+
 
 def print_summary(orig_entries: list[dict], mod_entries: list[dict]) -> None:
     now_utc = datetime.now(tz=timezone.utc)
@@ -88,8 +226,8 @@ def print_summary(orig_entries: list[dict], mod_entries: list[dict]) -> None:
 
         rows.append({
             "week":      f"W{week_num(orig_start)}",
+            "daydate":   f"{day_name(orig_start)}  {date_str(orig_start)}",
             "date":      date_str(orig_start),
-            "day":       day_name(orig_start),
             "id":        f"@{orig.get('id', '?')}",
             "tags":      extract_tags_display(orig.get("tags", [])),
             "start":     fmt_time(orig_start),
@@ -112,6 +250,9 @@ def print_summary(orig_entries: list[dict], mod_entries: list[dict]) -> None:
                 sum((r["mod_dur"]  for r in rows if r["date"] == d), timedelta()),
             )
 
+    # ── sélection des colonnes ───────────────────────────────────────────────
+    visible_cols = select_columns(console.width)
+
     # ── construction du tableau ──────────────────────────────────────────────
     table = Table(
         box=box.SIMPLE_HEAVY,
@@ -122,21 +263,18 @@ def print_summary(orig_entries: list[dict], mod_entries: list[dict]) -> None:
         padding=(0, 1),
     )
 
-    table.add_column("Wk",        no_wrap=True,  style="cyan",         justify="left")
-    table.add_column("Date",      no_wrap=True,  style="cyan",         justify="left")
-    table.add_column("Day",       no_wrap=True,  style="cyan",         justify="left")
-    table.add_column("ID",        no_wrap=True,  style="yellow",       justify="right")
-    table.add_column("Tags",      no_wrap=False, style="green",        justify="left",  min_width=20)
-    table.add_column("Start",     no_wrap=True,  style="white",        justify="right")
-    table.add_column("End",       no_wrap=True,  style="white",        justify="right")
-    table.add_column("Time",      no_wrap=True,  style="white",        justify="right")
-    table.add_column("Total",     no_wrap=True,  style="bold yellow",  justify="right")
-    table.add_column("Mod Start", no_wrap=True,  style="magenta",      justify="right")
-    table.add_column("Mod End",   no_wrap=True,  style="magenta",      justify="right")
-    table.add_column("Mod Time",  no_wrap=True,  style="magenta",      justify="right")
-    table.add_column("Mod Total", no_wrap=True,  style="bold magenta", justify="right")
+    for col in visible_cols:
+        kwargs = dict(
+            no_wrap=(col != "tags"),
+            style=COL_STYLES[col],
+            justify=COL_JUSTIFY[col],
+        )
+        if col == "tags":
+            kwargs["min_width"] = 22
+            kwargs["max_width"] = 60
+        table.add_column(COL_LABELS[col], **kwargs)
 
-    E = ""  # cellule vide
+    E = ""
 
     prev_date = None
     for i, row in enumerate(rows):
@@ -146,32 +284,30 @@ def print_summary(orig_entries: list[dict], mod_entries: list[dict]) -> None:
 
         day_orig, day_mod = day_totals[row["date"]]
 
-        table.add_row(
-            row["week"]  if is_first_of_day else E,
-            row["date"]  if is_first_of_day else E,
-            row["day"]   if is_first_of_day else E,
-            row["id"],
-            row["tags"],
-            row["start"],
-            row["end"],
-            row["time"],
-            fmt_hms(day_orig) if is_last_of_day else E,
-            row["mod_start"],
-            row["mod_end"],
-            row["mod_time"],
-            fmt_hms(day_mod)  if is_last_of_day else E,
-        )
+        cells = []
+        for col in visible_cols:
+            if col in FIRST_OF_DAY_COLS:
+                cells.append(row[ROW_KEY[col]] if is_first_of_day else E)
+            elif col == "total":
+                cells.append(fmt_hms(day_orig) if is_last_of_day else E)
+            elif col == "mod_total":
+                cells.append(fmt_hms(day_mod) if is_last_of_day else E)
+            else:
+                cells.append(row[ROW_KEY[col]])
+
+        table.add_row(*cells)
 
     # ── grand total ──────────────────────────────────────────────────────────
     table.add_section()
-    table.add_row(
-        E, E, E, E, E, E, E,
-        Text(fmt_hms(grand_orig), style="bold underline bright_yellow"),
-        E,
-        E, E,
-        Text(fmt_hms(grand_mod),  style="bold underline bright_magenta"),
-        E,
-    )
+    footer = []
+    for col in visible_cols:
+        if col == "time" or col == "total":
+            footer.append(Text(fmt_hms(grand_orig), style="bold underline bright_yellow"))
+        elif col == "mod_time" or col == "mod_total":
+            footer.append(Text(fmt_hms(grand_mod),  style="bold underline bright_magenta"))
+        else:
+            footer.append(E)
+    table.add_row(*footer)
 
     console.print(table)
 
@@ -186,7 +322,7 @@ def main() -> None:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument(
-       "--date", "-d",default="today",
+       "--date", "-d", default="today",
         help="Date au format YYYY-MM-DD (défaut : today)",
     )
     parser.add_argument(
