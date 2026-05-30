@@ -81,7 +81,7 @@ def main() -> None:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument(
-        "--date", default="today",
+        "--date", "-d", default="today",
         help="Date au format YYYY-MM-DD (défaut : today)",
     )
     parser.add_argument(
