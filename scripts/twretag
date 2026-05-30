@@ -1,0 +1,191 @@
+#!/usr/bin/env python3
+"""
+twretag - Rename a tag in all timewarrior entries.
+
+Usage: twretag [options] <old_tag> <new_tag>
+
+Options:
+  -n, --dry-run   Show what would be changed without modifying files
+  -q, --quiet     Suppress output (except errors)
+  -h, --help      Show this help message
+"""
+
+import sys
+import os
+import re
+import glob
+import argparse
+from pathlib import Path
+
+
+def get_data_dir() -> Path:
+    """Find the timewarrior data directory."""
+    # Check TIMEWARRIORDB env var first
+    env_dir = os.environ.get("TIMEWARRIORDB")
+    if env_dir:
+        return Path(env_dir) / "data"
+
+    # Default location
+    default = Path.home() / ".timewarrior" / "data"
+    if default.exists():
+        return default
+
+    # XDG_DATA_HOME fallback
+    xdg = os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")
+    xdg_path = Path(xdg) / "timewarrior" / "data"
+    if xdg_path.exists():
+        return xdg_path
+
+    raise FileNotFoundError(
+        "Could not find timewarrior data directory. "
+        "Set TIMEWARRIORDB or ensure ~/.timewarrior/data exists."
+    )
+
+
+def parse_tags(tag_string: str) -> list[str]:
+    """Parse the tags field from a timewarrior data line."""
+    tags = []
+    # Tags are comma-separated, possibly quoted: "tag one","tag two",simpletag
+    for match in re.finditer(r'"([^"]*)"|([\w.@#:/-]+)', tag_string):
+        tag = match.group(1) if match.group(1) is not None else match.group(2)
+        tags.append(tag)
+    return tags
+
+
+def format_tag(tag: str) -> str:
+    """Format a single tag for the data file (quote if it contains spaces)."""
+    if " " in tag or "," in tag or '"' in tag:
+        escaped = tag.replace('"', '\\"')
+        return f'"{escaped}"'
+    return tag
+
+
+def format_tags(tags: list[str]) -> str:
+    """Format a list of tags back to the timewarrior data format."""
+    return ",".join(format_tag(t) for t in tags)
+
+
+def process_line(line: str, old_tag: str, new_tag: str) -> tuple[str, bool]:
+    """
+    Process a single data line, replacing old_tag with new_tag.
+    Returns (new_line, was_changed).
+    """
+    # Timewarrior interval format:
+    # inc YYYYMMDDTHHMMSSZ - YYYYMMDDTHHMMSSZ # tag1,"tag two",...
+    # inc YYYYMMDDTHHMMSSZ # tag1,...          (open interval)
+    match = re.match(r'^(inc\s+\S+(?:\s+-\s+\S+)?\s+#\s*)(.*?)(\s*)$', line)
+    if not match:
+        return line, False
+
+    prefix = match.group(1)
+    tag_part = match.group(2)
+    suffix = match.group(3)
+
+    tags = parse_tags(tag_part)
+    if old_tag not in tags:
+        return line, False
+
+    new_tags = [new_tag if t == old_tag else t for t in tags]
+    new_line = prefix + format_tags(new_tags) + suffix
+    return new_line, True
+
+
+def process_file(
+    filepath: Path,
+    old_tag: str,
+    new_tag: str,
+    dry_run: bool,
+    quiet: bool,
+) -> int:
+    """Process a single .data file. Returns number of modified entries."""
+    with open(filepath, "r", encoding="utf-8") as f:
+        lines = f.readlines()
+
+    new_lines = []
+    changed_count = 0
+
+    for lineno, line in enumerate(lines, 1):
+        new_line, changed = process_line(line.rstrip("\n"), old_tag, new_tag)
+        if changed:
+            changed_count += 1
+            if not quiet:
+                print(f"  {filepath.name}:{lineno}  {line.rstrip()}")
+                print(f"  {'(dry-run) ' if dry_run else ''}→ {new_line}")
+        new_lines.append(new_line + "\n")
+
+    if changed_count > 0 and not dry_run:
+        with open(filepath, "w", encoding="utf-8") as f:
+            f.writelines(new_lines)
+
+    return changed_count
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Rename a tag in all timewarrior entries.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="Example:\n  twretag test test2\n  twretag --dry-run 'old tag' 'new tag'",
+    )
+    parser.add_argument("old_tag", help="Tag to rename")
+    parser.add_argument("new_tag", help="New tag name")
+    parser.add_argument(
+        "-n", "--dry-run",
+        action="store_true",
+        help="Show changes without modifying files",
+    )
+    parser.add_argument(
+        "-q", "--quiet",
+        action="store_true",
+        help="Suppress output except errors",
+    )
+
+    # Inject "--" before positionals so values like "--GS" are not mistaken for flags.
+    known_flags = {"-n", "--dry-run", "-q", "--quiet", "-h", "--help"}
+    flags, positionals = [], []
+    skip = False
+    for token in sys.argv[1:]:
+        if skip:
+            positionals.append(token)
+        elif token == "--":
+            skip = True
+        elif token in known_flags:
+            flags.append(token)
+        else:
+            positionals.append(token)
+    args = parser.parse_args(flags + ["--"] + positionals)
+
+    if args.old_tag == args.new_tag:
+        print("Error: old and new tag are identical.", file=sys.stderr)
+        sys.exit(1)
+
+    try:
+        data_dir = get_data_dir()
+    except FileNotFoundError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        sys.exit(1)
+
+    data_files = sorted(data_dir.glob("*.data"))
+    if not data_files:
+        print(f"No data files found in {data_dir}")
+        sys.exit(0)
+
+    if not args.quiet:
+        mode = " [DRY RUN]" if args.dry_run else ""
+        print(f"Renaming tag '{args.old_tag}' → '{args.new_tag}'{mode}")
+        print(f"Data directory: {data_dir}\n")
+
+    total_changed = 0
+    for filepath in data_files:
+        count = process_file(filepath, args.old_tag, args.new_tag, args.dry_run, args.quiet)
+        total_changed += count
+
+    if not args.quiet:
+        if total_changed == 0:
+            print(f"No entries found with tag '{args.old_tag}'.")
+        else:
+            action = "Would update" if args.dry_run else "Updated"
+            print(f"\n{action} {total_changed} entr{'y' if total_changed == 1 else 'ies'}.")
+
+
+if __name__ == "__main__":
+    main()
