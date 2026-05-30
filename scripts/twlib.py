@@ -21,8 +21,8 @@ from zoneinfo import ZoneInfo
 
 LOCAL_TZ = ZoneInfo("Europe/Brussels")
 
-TAG_PREFIX_CATEGORY = "--"    # ex. --pro  → catégorie ICS / filtre
-TAG_PREFIX_DESC     = "-TW-"  # ex. -TW-…  → description / identifiant de tâche
+TAG_PREFIX_CATEGORY = ".."    # ex. --pro  → catégorie ICS / filtre
+TAG_PREFIX_DESC     = ".TW."  # ex. -TW-…  → description / identifiant de tâche
 
 
 # ---------------------------------------------------------------------------

@@ -109,7 +109,7 @@ turg() {
     local ctx
     ctx=$(task _get rc.context)
     local ctx_tag
-    [[ -n "$ctx" && "$ctx" != "none" ]] && ctx_tag="--${ctx}"
+    [[ -n "$ctx" && "$ctx" != "none" ]] && ctx_tag="..${ctx}"
     # Stopper la tâche actuelle
     # task "$current_id" stop >/dev/null ## Je préfère continuer à voir qu’elle est démarrée dans taskwarrior
     timew stop >/dev/null
@@ -125,10 +125,10 @@ turg() {
     local uuid
     uuid=$(task "$new_id" _uuid | cut -d - -f1)
 
-    timew start ${ctx_tag:+"$ctx_tag"} "-TW-$uuid" >/dev/null
+    timew start ${ctx_tag:+"$ctx_tag"} ".TW.$uuid" >/dev/null
 
     echo "🚨 Nouvelle tâche urgence créée : ID $new_id"
-    echo "Timewarrior tag -TW-$uuid"
+    echo "Timewarrior tag .TW.$uuid"
   if [ -n "$TMUX" ]; then
       tt
   fi
@@ -171,9 +171,9 @@ tren() {
     timew export :ids > "$tmpfile"
 
     # Extraire les UUID des intervalles contenant TW$id
-    jq -r ".[] | select(.tags[]? == \"-TW-$uuid\") | .id" "$tmpfile" | while read interval_id; do
+    jq -r ".[] | select(.tags[]? == \".TW.$uuid\") | .id" "$tmpfile" | while read interval_id; do
         timew untag @"$interval_id" :all
-        timew tag @"$interval_id" "-TW-$uuid" "$new_desc"
+        timew tag @"$interval_id" ".TW.$uuid" "$new_desc"
     done
 
     rm -f "$tmpfile"

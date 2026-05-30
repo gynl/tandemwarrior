@@ -14,19 +14,19 @@ tw_tag() {
     local id="$1"
     local uuid
     uuid=$(task _get "$id.uuid")
-    echo "-TW-${uuid:0:8}"  # on prend seulement les 8 premiers caractères de l'UUID
+    echo ".TW.${uuid:0:8}"  # on prend seulement les 8 premiers caractères de l'UUID
 }
 
 ctxt_tag() {
     local tag
     tag=$(task _get rc.context)
-    [[ -n "$tag" && "$tag" != "none" ]] && echo "--${tag}"
+    [[ -n "$tag" && "$tag" != "none" ]] && echo "..${tag}"
 }
 
 active_timew_ctxt_tag() {
     local tag
     tag=$(timew get dom.active.tags.1)
-    [[ "$tag" == --* ]] && echo "$tag"
+    [[ "$tag" == ..* ]] && echo "$tag"
 }
 
 # Sous-commande track
