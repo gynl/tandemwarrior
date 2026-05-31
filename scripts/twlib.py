@@ -94,8 +94,7 @@ def filter_by_tags(entries: list[dict], tags: list[str]) -> list[dict]:
     """Garde uniquement les entrées contenant au moins un des tags spécifiés (filtre OR)."""
     if not tags:
         return entries
-    prefixed = {f"{TAG_PREFIX_CATEGORY}{t}" for t in tags}
-    return [e for e in entries if prefixed.intersection(e.get("tags", []))]
+    return [e for e in entries if set(tags).intersection(e.get("tags", []))]
 
 
 def extend_pomodoro(entry: dict) -> dict:

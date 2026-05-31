@@ -124,7 +124,7 @@ def main() -> None:
 
     ics_bytes = make_ics(data, args.category)
 
-    tag_suffix = ("+" + "+".join(args.tags)) if args.tags else ""
+    tag_suffix = ("+" + "+".join(t.lstrip(".") for t in args.tags)) if args.tags else ""
     base_name  = args.title if args.title else args.date
     pc_tag     = os.getenv("TASKW_PC_TAG", "")
     filename   = os.path.join(
