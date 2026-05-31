@@ -178,7 +178,7 @@ tren() {
 
     rm -f "$tmpfile"
 
-    echo "✏️ Tâche $id renommée et synchronisée avec Timewarrior (-TW-$uuid)."
+    echo "✏️ Tâche $id renommée et synchronisée avec Timewarrior (.TW.$uuid)."
   if [ -n "$TMUX" ]; then
       tt
   fi
