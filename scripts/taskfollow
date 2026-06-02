@@ -141,8 +141,8 @@ def build_table():
         duration = get_timewarrior_duration()
 
         # Extraction UUID depuis tag "-TW-<UUID>"
-        if current_tag2 and current_tag2.startswith("-TW-"):
-            current_uuid = current_tag2[len("-TW-"):].strip().lower()
+        if current_tag2 and current_tag2.startswith(".TW."):
+            current_uuid = current_tag2[len(".TW."):].strip().lower()
 
         # Matching via UUID
         current_task = match_task_by_uuid(tasks, current_uuid)
@@ -170,7 +170,7 @@ def build_table():
     # Ajouter les tâches en pause
     for t in paused_tasks:
         table.add_row(
-            str(t.get("id", "-")),
+            str(t.get("id", ".")),
             "[orange1]∥ En pause[/orange1]",
             f"[white]{t.get('description', '')}[/white]"
         )
@@ -179,7 +179,7 @@ def build_table():
     if current_task:
         h, m, s = parse_duration(duration)
         table.add_row(
-            str(current_task.get("id", "-")),
+            str(current_task.get("id", ".")),
             "[bold green]▶ En cours[/bold green]",
             f"[bold white]{current_task.get('description','')}[/bold white] "
             f"([green]{h:02d}:{m:02d}:{s:02d}[/green])"
