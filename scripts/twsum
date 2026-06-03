@@ -13,6 +13,7 @@ Options (mêmes que tw2ics) :
 
 import argparse
 import sys
+import re
 from datetime import datetime, timedelta, timezone
 
 from rich.console import Console
@@ -229,8 +230,9 @@ def print_summary(orig_entries: list[dict], mod_entries: list[dict]) -> None:
             "daydate":   f"{day_name(orig_start)}  {date_str(orig_start)}",
             "date":      date_str(orig_start),
             "id":        f"@{orig.get('id', '?')}",
-            "tags":      extract_tags_display(orig.get("tags", [])),
-            "start":     fmt_time(orig_start),
+            "tags":       extract_tags_display(orig.get("tags", [])),
+            "annotation": orig.get("annotation", ""),
+            "start":      fmt_time(orig_start),
             "end":       fmt_time(orig_end) if "end" in orig else "-",
             "time":      fmt_hms(orig_dur),
             "orig_dur":  orig_dur,
@@ -293,7 +295,14 @@ def print_summary(orig_entries: list[dict], mod_entries: list[dict]) -> None:
             elif col == "mod_total":
                 cells.append(fmt_hms(day_mod) if is_last_of_day else E)
             else:
-                cells.append(row[ROW_KEY[col]])
+                if col == "tags":
+                    cell = Text(row["tags"], style="green")
+                    if row["annotation"]:
+                        cell.append("\n")
+                        cell.append(row["annotation"], style="italic red")
+                    cells.append(cell)
+                else:
+                    cells.append(row[ROW_KEY[col]])
 
         table.add_row(*cells)
 
@@ -322,8 +331,11 @@ def main() -> None:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument(
-       "--date", "-d", default="today",
-        help="Date au format YYYY-MM-DD (défaut : today)",
+        "--date", "-d", default="today",
+        help=(
+            "Date ou plage de dates (défaut : today). "
+            "Formats acceptés : YYYY-MM-DD  ou  YYYY-MM-DD - YYYY-MM-DD"
+        ),
     )
     parser.add_argument(
         "--pomodoro", "-p", action="store_true",
@@ -353,7 +365,17 @@ def main() -> None:
             parser.error("--pause requiert --adjust")
         pause_spec = parse_pause(args.pause)
 
-    orig_data = run_timewarrior(args.date)
+    # Normalise la plage de dates avant de l'envoyer à timew export.
+    # Accepte : "2026-05-01 - 2026-05-30" ou "2026-05-01-2026-05-30"
+    date_arg = args.date.strip()
+    range_match = re.match(
+        r"^(\d{4}-\d{2}-\d{2})\s*-\s*(\d{4}-\d{2}-\d{2})$",
+        date_arg,
+    )
+    if range_match:
+        date_arg = f"{range_match.group(1)} - {range_match.group(2)}"
+
+    orig_data = run_timewarrior(date_arg)
     orig_data = filter_by_tags(orig_data, args.tags)
     orig_data = [e for e in orig_data if "start" in e]
 
