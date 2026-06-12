@@ -5,6 +5,8 @@ import subprocess
 import json
 import time
 import re
+import os
+from datetime import datetime
 from rich.console import Console
 from rich.table import Table
 from rich.live import Live
@@ -121,6 +123,67 @@ def match_task_by_uuid(tasks, uuid_candidate):
 
 
 # --------------------------
+#  Synchronisation
+# --------------------------
+
+def get_taskwarrior_sync_time():
+    """
+    Retourne le datetime de la dernière synchro Taskwarrior.
+    Le hook on-exit-lastsync touche ~/tmp/taskwarriorlastsync à chaque `task sync`.
+    Retourne None si le fichier est absent (aucune synchro encore effectuée).
+    """
+    marker = os.path.expanduser("~/tmp/taskwarriorlastsync")
+    if os.path.exists(marker):
+        return datetime.fromtimestamp(os.path.getmtime(marker))
+    return None
+
+
+def get_timewarrior_sync_time():
+    """
+    Retourne le datetime du dernier commit Git dans ~/.timewarrior/data.
+    Retourne None en cas d'erreur.
+    """
+    data_dir = os.path.expanduser("~/.timewarrior/data")
+    result = subprocess.run(
+        ["git", "-C", data_dir, "log", "-1", "--format=%ct"],
+        capture_output=True, text=True
+    )
+    ts = result.stdout.strip()
+    if ts and ts.isdigit():
+        return datetime.fromtimestamp(int(ts))
+    return None
+
+
+def format_sync_cell(tw_time, timew_time):
+    """
+    Formate la cellule de synchro pour la dernière ligne.
+    - Si les deux manquent : chaîne vide.
+    - Si identiques à la minute près : heure en vert.
+    - Sinon : 𝌆 HH:MM (taskwarrior) + espace + 🕐 HH:MM (timewarrior).
+    """
+    fmt = "%H:%M"
+
+    if tw_time is None and timew_time is None:
+        return ""
+
+    tw_str    = tw_time.strftime(fmt)    if tw_time    else "?"
+    timew_str = timew_time.strftime(fmt) if timew_time else "?"
+
+    # Même minute = on considère que c'est synchrone
+    if (tw_time and timew_time
+            and tw_time.replace(second=0, microsecond=0)
+               == timew_time.replace(second=0, microsecond=0)):
+        return f"[green]{tw_str}[/green]"
+
+    parts = []
+    if tw_time is not None:
+        parts.append(f"𝌆 {tw_str}")
+    if timew_time is not None:
+        parts.append(f"🕐 {timew_str}")
+    return "  ".join(parts)
+
+
+# --------------------------
 #  Construction du tableau
 # --------------------------
 
@@ -197,11 +260,14 @@ def build_table():
     if len(paused_tasks) == 0 and not current_task:
         table.add_row("-","🔲","[italic grey]Pas de tâche en cours[/italic grey]")
 
-    # Informations locales
+    # Informations locales + synchro
     table.add_section()
     ctx, changes = get_task_summary_info()
+    tw_sync    = get_taskwarrior_sync_time()
+    timew_sync = get_timewarrior_sync_time()
+    sync_cell  = format_sync_cell(tw_sync, timew_sync)
     table.add_row(
-            "",
+            sync_cell,
             f"[bold yellow]'{ctx if ctx else 'none'}'[/bold yellow]",
             f"[cyan][bold]{changes}[/bold] local changes[/cyan]" if changes > 0 else '')
     return table
