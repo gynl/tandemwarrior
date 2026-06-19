@@ -296,7 +296,17 @@ def print_summary(orig_entries: list[dict], mod_entries: list[dict]) -> None:
                 cells.append(fmt_hms(day_mod) if is_last_of_day else E)
             else:
                 if col == "tags":
-                    cell = Text(row["tags"], style="green")
+                    laststyle = ""
+                    cell = Text()
+                    for j, tag in enumerate(row["tags"].split(", ")):
+                        if j > 0:
+                            cell.append(", ", style=laststyle)
+                        if tag.startswith("."):
+                            laststyle="dark_green"
+                            cell.append(tag, style=laststyle)
+                        else:
+                            laststyle="green"
+                            cell.append(tag, style=laststyle)
                     if row["annotation"]:
                         cell.append("\n")
                         cell.append(row["annotation"], style="italic red")
