@@ -167,9 +167,17 @@ def color_for_key(key: str) -> str:
 # Helpers
 # ---------------------------------------------------------------------------
 
-def minutes_of(dt: datetime) -> int:
+def minutes_of(dt: datetime, ref_date: date | None = None) -> int:
+    """
+    Retourne les minutes depuis minuit (heure locale).
+    Si ref_date est fourni et que dt tombe le lendemain de ref_date,
+    on retourne 1440 + minutes (pour les entrées qui franchissent minuit).
+    """
     local = dt.astimezone(LOCAL_TZ)
-    return local.hour * 60 + local.minute
+    mins = local.hour * 60 + local.minute
+    if ref_date is not None and local.date() > ref_date:
+        mins += 1440
+    return mins
 
 
 def format_hhmm(total_minutes: int) -> str:
@@ -196,6 +204,7 @@ def build_day_rows(
     total_minutes: int,
     graph_width: int,
     max_lines: int,
+    ref_date: date | None = None,
 ) -> list[str]:
     if not day_entries:
         return [EMPTY_COLOR + " " * graph_width + RESET]
@@ -204,8 +213,8 @@ def build_day_rows(
 
     segments = []
     for s, en, tags in day_entries:
-        s_min     = minutes_of(s)
-        en_min    = minutes_of(en)
+        s_min     = minutes_of(s,  ref_date)
+        en_min    = minutes_of(en, ref_date)
         col_start = round((s_min - range_start_min) / minutes_per_col)
         col_end   = round((en_min - range_start_min) / minutes_per_col)
         col_width = max(1, col_end - col_start)
@@ -262,23 +271,63 @@ def draw_all(days_data: list[tuple[date, list[dict]]], term_width: int = 0, term
 
     now_utc = datetime.now(tz=timezone.utc)
 
-    all_days: list[tuple[date, list[tuple[datetime, datetime, list[str]]]]] = []
-    all_flat: list[tuple[datetime, datetime, list[str]]] = []
+    all_days_dict: dict[date, list[tuple[datetime, datetime, list[str]]]] = {
+        d: [] for d, _ in days_data
+    }
 
     for d, entries in days_data:
-        day_entries = []
         for e in entries:
-            s  = parse_tw_time(e["start"])
-            en = parse_tw_time(e["end"]) if "end" in e else now_utc
-            day_entries.append((s, en, e.get("tags", [])))
-            all_flat.append((s, en, e.get("tags", [])))
-        all_days.append((d, day_entries))
+            s    = parse_tw_time(e["start"])
+            en   = parse_tw_time(e["end"]) if "end" in e else now_utc
+            tags = e.get("tags", [])
+            s_local  = s.astimezone(LOCAL_TZ)
+            en_local = en.astimezone(LOCAL_TZ)
+            # Ignorer les entrées dont le start est un autre jour affiché
+            # (elles seront traitées quand on itère sur ce jour-là)
+            if s_local.date() != d and s_local.date() in all_days_dict:
+                continue
+            if en_local.date() > s_local.date():
+                # Entrée qui franchit minuit : garder entière sur J (minutes_of gère >1440)
+                all_days_dict[d].append((s, en, tags))
+                # Injecter la partie post-minuit dans J+1 s'il est affiché
+                next_day = d + timedelta(days=1)
+                if next_day in all_days_dict:
+                    midnight = datetime(
+                        en_local.year, en_local.month, en_local.day,
+                        tzinfo=LOCAL_TZ
+                    )
+                    all_days_dict[next_day].insert(0, (midnight, en, tags))
+            else:
+                all_days_dict[d].append((s, en, tags))
+
+    # Pour chaque jour affiché, récupérer aussi les entrées débordantes
+    # du jour précédent qui n'est PAS dans la plage (sinon déjà traité ci-dessus)
+    displayed_dates = {d for d, _ in days_data}
+    for d, entries in days_data:
+        prev_day = d - timedelta(days=1)
+        if prev_day not in displayed_dates:
+            prev_raw = run_timewarrior(prev_day.isoformat())
+            for e in prev_raw:
+                s    = parse_tw_time(e["start"])
+                en   = parse_tw_time(e["end"]) if "end" in e else now_utc
+                tags = e.get("tags", [])
+                en_local = en.astimezone(LOCAL_TZ)
+                if en_local.date() == d:
+                    midnight = datetime(d.year, d.month, d.day, tzinfo=LOCAL_TZ)
+                    all_days_dict[d].insert(0, (midnight, en, tags))
+
+    all_days: list[tuple[date, list[tuple[datetime, datetime, list[str]]]]] = [
+        (d, all_days_dict[d]) for d, _ in days_data
+    ]
+    all_flat: list[tuple[datetime, datetime, list[str], date]] = [
+        (s, en, tags, d) for d, entries in all_days for s, en, tags in entries
+    ]
 
     if not all_flat:
         return ["Aucune entrée à afficher."]
 
-    range_start_min = (min(minutes_of(s)  for s, _, _ in all_flat) // 15) * 15
-    range_end_min   = ((max(minutes_of(en) for _, en, _ in all_flat) + 14) // 15) * 15
+    range_start_min = (min(minutes_of(s,  d) for s, _, _, d in all_flat) // 15) * 15
+    range_end_min   = ((max(minutes_of(en, d) for _, en, _, d in all_flat) + 14) // 15) * 15
     total_minutes   = range_end_min - range_start_min
 
     if total_minutes <= 0:
@@ -290,10 +339,10 @@ def draw_all(days_data: list[tuple[date, list[dict]]], term_width: int = 0, term
     lines_budget = max(1, (term_height - 2) // n_days)
 
     max_lines_needed = 1
-    for _, day_entries in all_days:
+    for d, day_entries in all_days:
         for s, en, tags in day_entries:
-            col_start = round((minutes_of(s)  - range_start_min) / minutes_per_col)
-            col_end   = round((minutes_of(en) - range_start_min) / minutes_per_col)
+            col_start = round((minutes_of(s,  d) - range_start_min) / minutes_per_col)
+            col_end   = round((minutes_of(en, d) - range_start_min) / minutes_per_col)
             col_width = max(1, col_end - col_start)
             lw        = wrap_label(display_tag(tags), col_width)
             max_lines_needed = max(max_lines_needed, len(lw))
@@ -319,7 +368,7 @@ def draw_all(days_data: list[tuple[date, list[dict]]], term_width: int = 0, term
     # Lignes par jour
     for d, day_entries in all_days:
         prefix = f"{DAY_NAMES[d.weekday()]} {d.day:02d} "
-        rows   = build_day_rows(day_entries, range_start_min, total_minutes, graph_width, max_lines)
+        rows   = build_day_rows(day_entries, range_start_min, total_minutes, graph_width, max_lines, ref_date=d)
         for i, row in enumerate(rows):
             pfx = (BOLD + prefix + RESET) if i == 0 else (" " * prefix_width)
             output_lines.append(pfx + row)
