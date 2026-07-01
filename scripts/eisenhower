@@ -507,7 +507,7 @@ def build_table(tasks, title, color, sort_by_duration=False):
                 proj = ''
                 subgroup_prefix = f"[{proj_col}]└─[/{proj_col}]  ↳ " if is_last else f"[{proj_col}]│[/{proj_col}]   ↳ "
             else:
-                proj = (f"[{proj_col}]┃ [bold]{project}[/bold] ┃ [/{proj_col}] ") if project else ''
+                proj = (f"[{proj_col}]┨[/] [white][bold]{project}[/bold][{proj_col}] ┃ [/{proj_col}] ") if project else ''
                 subgroup_prefix = ""
             ref = (f"[reverse dim] {reference} [/reverse dim]") if reference else ''
 
