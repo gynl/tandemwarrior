@@ -81,7 +81,7 @@ def run_timewarrior(date_str: str) -> list[dict]:
     """Appelle ``timew export <date>`` et renvoie la liste d'entrées JSON."""
     try:
         result = subprocess.run(
-            ["timew", "export", date_str],
+            ["timew", "export", *date_str.split()],
             check=True, stdout=subprocess.PIPE, text=True,
         )
     except subprocess.CalledProcessError as e:
