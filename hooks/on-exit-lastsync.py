@@ -1,35 +1,39 @@
 #!/usr/bin/env python3
 # Hook Taskwarrior on-exit — enregistre le timestamp de la dernière synchro
-# Installer dans : ~/.task/hooks/on-exit-lastsync
-# chmod +x ~/.task/hooks/on-exit-lastsync
+# Installer dans : ~/.task/hooks/on-exit-lastsync.py (symlink)
+# chmod +x ~/.task/hooks/on-exit-lastsync.py
 
 import os
 import sys
-import json
 
-# Lire les données passées par Taskwarrior sur stdin (obligatoire pour les hooks)
-input_data = sys.stdin.read()
+# Lire (et jeter) les données passées par Taskwarrior sur stdin. On-exit peut
+# recevoir 0 à N lignes JSON de tâches (ex: la tâche modifiée par `task done`
+# juste avant sync/exit). Il FAUT les lire pour vider le pipe proprement, mais
+# on ne doit PAS les réémettre : un hook on-exit doit produire 0 ligne JSON en
+# sortie. Les réémettre casse Taskwarrior avec :
+#   "Hook Error: Expected 0 JSON task(s), found N, in hook script: ..."
+sys.stdin.read()
 
-# Détecter si la commande exécutée était `task sync`
-# Taskwarrior passe la commande dans la première ligne JSON (clé "command")
+# Détecter si la commande exécutée était `task sync`.
+# Avec l'API Hooks v2, Taskwarrior NE met PAS la commande dans le JSON de stdin
+# (qui ne contient de toute façon que des tâches ajoutées/modifiées, et `sync`
+# n'en produit généralement aucune). La commande est passée en argument de la
+# ligne de commande du hook, sous la forme "command:<nom>".
+# Important : le nom interne de la commande `task sync` est "synchronize",
+# pas "sync" (vérifié via `task rc.debug.hooks=2 sync`, Taskwarrior 3.4.1).
+# Réf : https://taskwarrior.org/docs/hooks2/
 command = ""
-for line in input_data.splitlines():
-    line = line.strip()
-    if not line:
-        continue
-    try:
-        data = json.loads(line)
-        command = data.get("command", "")
+for arg in sys.argv[1:]:
+    if arg.startswith("command:"):
+        command = arg.split(":", 1)[1]
         break
-    except json.JSONDecodeError:
-        continue
 
-if command == "sync":
+if command == "synchronize":
     marker = os.path.expanduser("~/tmp/taskwarriorlastsync")
     os.makedirs(os.path.dirname(marker), exist_ok=True)
     # Touch du fichier — le mtime suffit, contenu vide
     with open(marker, "w") as f:
         pass
 
-# Réémettre les données sur stdout (obligatoire)
-print(input_data, end="")
+# Pas de sortie : un hook on-exit ne doit émettre aucune ligne JSON de tâche.
+sys.exit(0)
