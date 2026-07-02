@@ -177,9 +177,9 @@ def format_sync_cell(tw_time, timew_time):
 
     parts = []
     if tw_time is not None:
-        parts.append(f"𝌆 {tw_str}")
+        parts.append(f"📌 {tw_str}")
     if timew_time is not None:
-        parts.append(f"▶️ {timew_str}")
+        parts.append(f"🕐 {timew_str}")
     return "\n".join(parts)
 
 
