@@ -110,7 +110,7 @@ if [[ "$2" == "start" && -n "$1" ]]; then
     desc=$(task _get "$1.description")
     tag=$(tw_tag "$1")
     ctxttag=$(ctxt_tag)
-    timew start "$tag" "$ctxttag" "$desc"
+    timew start "$tag" ${ctxttag:+"$ctxttag"} "$desc"
     task "$1" start
     refresh_tmux
     exit 0
@@ -121,7 +121,7 @@ if [[ "$2" == "stop" && -n "$1" ]]; then
     desc=$(task _get "$1.description")
     tag=$(tw_tag "$1")
     ctxt_tag=$(active_timew_ctxt_tag)
-    timew stop "$tag" "$ctxt_tag" "$desc"
+    timew stop "$tag" ${ctxt_tag:+"$ctxt_tag"} "$desc"
     task "$1" stop
     refresh_tmux
     exit 0
@@ -132,7 +132,7 @@ if [[ "$2" == "done" && -n "$1" ]]; then
     desc=$(task _get "$1.description")
     tag=$(tw_tag "$1")
     ctxt_tag=$(active_timew_ctxt_tag)
-    timew stop "$tag" "$ctxt_tag" "$desc"
+    timew stop "$tag" ${ctxt_tag:+"$ctxt_tag"} "$desc"
     task "$1" done
     refresh_tmux
     exit 0
