@@ -100,12 +100,12 @@ tasking/
 │   └── config-nautical.toml
 ├── hooks/
 │   ├── on-addORmodify.normalize-priority.py   # Normalizes priority casing (h → H, etc.)
-│   └── on-addORmodify.est-to-duration.py      # Converts UDA `est` to ISO 8601 `duration`
+│   ├── on-addORmodify.est-to-duration.py      # Converts UDA `est` to ISO 8601 `duration`
+│   └── on-exit-lastsync.py                    # Store last taskwarrior last sync datetime for taskfollow
 ├── scripts/
 │   ├── eisenhower      # Eisenhower matrix display (priority × urgency)
 │   ├── taskctrl        # Interactive task quality review (priority, due date, etc.)
 │   ├── taskfollow      # Live view of active tasks (Rich + Live)
-│   ├── taskreport      # Work session report from Taskwarrior annotations
 │   ├── taskw           # task + timew wrapper (synchronized start/stop/done)
 │   ├── tplanner        # HTML planner generated from task export
 │   ├── tpurge          # Delete and purge tasks in one command
@@ -120,7 +120,6 @@ tasking/
 │   ├── task_functions.sh   # Shell functions (tt, twait, tbef, turg, tren, twreg …)
 │   └── start.sh            # Launch a preconfigured tmux session
 └── win/
-    ├── TaskwarriorAutoUpdate.xml  # Windows Task Scheduler config for WSL sync
     ├── tasksync.vbs               # VBScript wrapper for silent WSL execution
     └── readme.md
 ```
@@ -139,6 +138,10 @@ Converts the custom UDA `est` into an ISO 8601 `duration` field. Accepts two for
 
 - **Integer** (e.g. `est:3`) → multiplied by 15 minutes → `duration:PT45M`
 - **Explicit duration** (e.g. `est:2h`, `est:1h30m`, `est:PT90M`) → parsed directly
+
+### `on-exit-lastsync.py`
+
+Store last taskwarrior datetime. It is read by taskfollow for displaying.
 
 ---
 
@@ -268,7 +271,6 @@ Commits local Timewarrior data changes and syncs with a remote Git repository (p
 The `win/` directory contains helpers for running `twsync` automatically under Windows via the Task Scheduler, without opening a terminal window:
 
 - `tasksync.vbs` — VBScript wrapper that calls the sync script silently via WSL
-- `TaskwarriorAutoUpdate.xml` — importable Task Scheduler definition
 
 See `win/readme.md` for setup instructions.
 
