@@ -528,7 +528,7 @@ def build_table(tasks, title, color, sort_by_duration=False):
                 f"[{substyle}]{subgroup_prefix}{annonce}{proj}{desc} {ref}[/] "
                 f"[italic]{sch_label}[/italic] "
                 f"{'[underline]' if due else ''}{due_label}{'[/underline]' if due else ''} "
-                f"{f'[italic][grey89 on grey11] {somme} [/] ' if somme else ''}"
+                f"{f'[italic][grey89 on grey11] €{somme}[/] ' if somme else ''}"
                 f"{rap_label if rap else ''}"
             )
 
