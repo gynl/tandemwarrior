@@ -509,6 +509,20 @@ function toTWDate(dt){
     return `${dt.getUTCFullYear()}${p(dt.getUTCMonth()+1)}${p(dt.getUTCDate())}T${p(dt.getUTCHours())}${p(dt.getUTCMinutes())}00Z`;
 }
 
+function getDepends(t){
+    // Taskwarrior exporte 'depends' soit en tableau d'uuid, soit en chaîne CSV selon la version.
+    if (!t.depends) return [];
+    if (Array.isArray(t.depends)) return t.depends;
+    return String(t.depends).split(',').map(s => s.trim()).filter(Boolean);
+}
+
+function isBlocked(t){
+    const deps = getDepends(t);
+    if (!deps.length) return false;
+    // Bloquée si au moins une dépendance existe encore en pending/waiting.
+    return deps.some(uuid => tasks.some(o => o.uuid === uuid && (o.status === 'pending' || o.status === 'waiting')));
+}
+
 function getDurationMs(t){
     if(t.duration) {
         const m = t.duration.match(/PT(?:(\d+)H)?(?:(\d+)M)?/);
@@ -670,6 +684,8 @@ function render(){
             div.className = 'bl-task';
             div.style.borderColor = (isOverdueSch || isOverdueDue) ? '#e94560' : '#4fc3f7';
             if (t.cp || t.anchor) div.style.background = 'rgba(246, 201, 14, 0.18)';
+            const blocked = isBlocked(t);
+            if (blocked) div.style.opacity = '0.6';
             div.draggable = true;
             div.onmousemove = e => showTooltip(e, t);
             div.onmouseleave = hideTooltip;
@@ -678,7 +694,8 @@ function render(){
                 : isOverdueDue
                     ? ' <span style="color:#e94560; font-weight:bold;">[RETARD]</span>'
                     : '';
-            div.innerHTML = `<div class="tb-id">#${t.id || t.uuid.slice(0,8)}</div>${t.description}${badge}`;
+            const lock = blocked ? '🔒 ' : '';
+            div.innerHTML = `<div class="tb-id">#${t.id || t.uuid.slice(0,8)}</div>${lock}${t.description}${badge}`;
             div.ondragstart = e => { e.dataTransfer.setData('task-uuid', t.uuid); e.dataTransfer.setData('type', 'task'); };
             bl.appendChild(div);
         }
@@ -696,7 +713,8 @@ function renderTask(t, col, start, className, styleOverrides = {}){
     div.style.background = 'rgba(15, 52, 96, 0.85)';
     Object.assign(div.style, styleOverrides);
     div.draggable = true;
-    div.innerHTML = `<div class="tb-id">#${t.id || t.uuid.slice(0,8)}</div>${t.description}`;
+    const lock = isBlocked(t) ? '🔒 ' : '';
+    div.innerHTML = `<div class="tb-id">#${t.id || t.uuid.slice(0,8)}</div>${lock}${t.description}`;
 
     div.onmousemove = e => showTooltip(e, t);
     div.onmouseleave = hideTooltip;
@@ -816,17 +834,22 @@ function showToast(m) {
 }
 
 function getTaskTooltip(t) {
-    const LABEL_COLORS = { 'Due': '#e94560', 'CP': '#f6c90e', 'Anchor': '#f6c90e' };
+    const LABEL_COLORS = { 'Due': '#e94560', 'CP': '#f6c90e', 'Anchor': '#f6c90e', '🔒 Bloquée par': '#ff8c42' };
     const rows = [
         ["ID", t.id],
+        ["UUID", t.uuid],
         ["Description", t.description],
         ["Status", t.status],
         ["Scheduled", t.scheduled ? parseD(t.scheduled).toLocaleString() : null],
         ["Due", t.due ? parseD(t.due).toLocaleString() : null],
-        ["🔔 Rappel", parseD(t.rappel).toLocaleString() ? t.rappel :null],
+        ["🔔 Rappel", (t.rappel && parseD(t.rappel)) ? t.rappel : null],
         ["Duration", t.duration],
         ["Priority", t.priority],
         ["Anchor", t.anchor ? t.anchor : null], ["CP", t.cp ? t.cp : null],
+        ["🔒 Bloquée par", isBlocked(t) ? getDepends(t).map(uuid => {
+            const dep = tasks.find(o => o.uuid === uuid);
+            return dep ? `#${dep.id || dep.uuid.slice(0,8)}` : uuid.slice(0,8);
+        }).join(', ') : null],
         ["Tags", t.tags]
     ];
     return rows.filter(r => r[1]).map(r => {
@@ -869,13 +892,54 @@ def generate_html(tasks):
     tasks_json = json.dumps(tasks, ensure_ascii=False)
     return HTML.replace("TASKS_JSON_PLACEHOLDER", tasks_json)
 
+def _is_wsl():
+    try:
+        return "microsoft" in Path("/proc/version").read_text().lower()
+    except Exception:
+        return False
+
+def open_file(path):
+    """Ouvre le fichier HTML dans le navigateur par défaut.
+    Sous WSL, `webbrowser` ne trouve généralement aucun navigateur natif
+    (pas de $BROWSER, pas de xdg-open fonctionnel), donc on passe par
+    wslview (paquet wslu) ou, à défaut, explorer.exe côté Windows."""
+    import shutil, webbrowser
+    abs_path = Path(path).resolve()
+
+    if _is_wsl():
+        if shutil.which("wslview"):
+            subprocess.run(["wslview", str(abs_path)], check=False)
+            return
+        if shutil.which("explorer.exe"):
+            try:
+                win_path = subprocess.run(
+                    ["wslpath", "-w", str(abs_path)],
+                    capture_output=True, text=True, check=True
+                ).stdout.strip()
+                # explorer.exe renvoie souvent un exit code != 0 même en cas de succès
+                subprocess.run(["explorer.exe", win_path], check=False)
+                return
+            except Exception as e:
+                print(f"AVERTISSEMENT : ouverture via explorer.exe échouée ({e})", file=sys.stderr)
+        print("AVERTISSEMENT : ni wslview ni explorer.exe disponibles. "
+              "Installez wslu (`sudo apt install wslu`) pour l'ouverture automatique.",
+              file=sys.stderr)
+        return
+
+    try:
+        webbrowser.open(f"file://{abs_path}")
+    except Exception as e:
+        print(f"AVERTISSEMENT : impossible d'ouvrir automatiquement le fichier ({e})", file=sys.stderr)
+
 def main():
     import argparse
     parser = argparse.ArgumentParser()
     parser.add_argument("-o","--output", default="tw-planner.html")
-    parser.add_argument("--filter", default="(status:pending or status:waiting)")
+    parser.add_argument("--filter", default="( status:pending or status:waiting )")
     parser.add_argument("--days", type=int, default=60,
                         help="Fenêtre de génération des récurrences en jours (défaut: 60)")
+    parser.add_argument("--no-open", action="store_true",
+                        help="Ne pas ouvrir automatiquement le fichier généré")
     args = parser.parse_args()
 
     tasks = load_from_stdin()
@@ -888,6 +952,9 @@ def main():
     html = generate_html(tasks)
     Path(args.output).write_text(html, encoding="utf-8")
     print(f"Fichier généré : {args.output}")
+
+    if not args.no_open:
+        open_file(args.output)
 
 if __name__ == "__main__":
     main()
