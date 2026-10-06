@@ -201,7 +201,7 @@ def prompt_reschedule(t: dict) -> None:
     for key, label, value in RESCHEDULE_OPTIONS:
         if choice == key:
             if value == "skip":
-                console.print("  [dim]Passé.[/dim]")
+                run_task_mod(t["uuid"], "reviewed:now")
                 return
             if value == "delete":
                 run_task_del(t["uuid"])
