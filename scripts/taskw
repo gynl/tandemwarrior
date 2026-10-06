@@ -31,11 +31,12 @@ active_timew_ctxt_tag() {
 
 # Vrai si l'intervalle Timewarrior actif porte le tag donné
 timew_active_has_tag() {
-    local wanted="$1" n i
+    local wanted="$1" t i
     [[ "$(timew get dom.active)" == "1" ]] || return 1
-    n=$(timew get dom.active.tag.count)
-    for (( i = 1; i <= ${n:-0}; i++ )); do
-        [[ "$(timew get dom.active.tags.$i)" == "$wanted" ]] && return 0
+    for (( i = 1; i <= 20; i++ )); do
+        t=$(timew get "dom.active.tags.$i" 2>/dev/null)
+        [[ -z "$t" ]] && return 1
+        [[ "$t" == "$wanted" ]] && return 0
     done
     return 1
 }
