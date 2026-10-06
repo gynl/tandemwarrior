@@ -104,8 +104,8 @@ def get_task_summary_info():
 # --------------------------
 
 def af_mark(task):
-    """Étoile bleue pour une tâche auto-fill (+af)."""
-    return " [bold blue]★[/bold blue]" if "af" in task.get("tags", []) else ""
+    """Ancre bleue pour une tâche auto-fill (+af)."""
+    return " [bold blue]⚓[/bold blue]" if "af" in task.get("tags", []) else ""
 
 
 def match_task_by_uuid(tasks, uuid_candidate):

@@ -160,7 +160,7 @@ taskw track <id> HH:MM - HH:MM   # retroactively track a time range
 taskw track <id> @<N>             # retag an existing Timewarrior interval
 ```
 
-**Auto-fill** (`taskw <id> af`): the task is started and tagged `+af`. While it stays active in Taskwarrior, whenever another task tracked in Timewarrior is ended with `taskw <id> stop` or `taskw <id> done`, the auto-fill task resumes in Timewarrior at the end of that interval (no `timew fill` needed). Only one task carries `+af` at a time; stopping or completing it with `taskw` removes the tag, and `task <id> mod -af` turns it off by hand. Other paused tasks are left alone. `taskfollow` shows a blue ★ next to it.
+**Auto-fill** (`taskw <id> af`): the task is started and tagged `+af`. While it stays active in Taskwarrior, whenever another task tracked in Timewarrior is ended with `taskw <id> stop` or `taskw <id> done`, the auto-fill task resumes in Timewarrior at the end of that interval (no `timew fill` needed). Only one task carries `+af` at a time; stopping or completing it with `taskw` removes the tag, and `task <id> mod -af` turns it off by hand. Other paused tasks are left alone. `taskfollow` shows a blue ⚓ next to it.
 
 Timewarrior intervals are automatically tagged with the task UUID, description, and active context. If running inside the `tasking` tmux session, the Eisenhower matrix is refreshed automatically.
 
