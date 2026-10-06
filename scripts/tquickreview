@@ -224,14 +224,13 @@ def prompt_mod(t: dict) -> None:
         "  [dim]Exemples : [/dim]"
         "[dim]sch:now+1w  pri:H  +tag  -tag  due:2026-06-01  mot:1[/dim]"
     )
-    mod_str = Prompt.ask("  Modifications (vide = passer; del = supprimer)").strip()
-    if not mod_str:
-        console.print("  [dim]Passé.[/dim]")
-        return
+    mod_str = Prompt.ask("  Modifications (vide = marquer revue ; del = supprimer)").strip()
     if mod_str == 'del':
         run_task_del(t["uuid"])
-    else:
-        run_task_mod(t["uuid"], mod_str)
+        return
+    # reviewed:now force la mise à jour de `modified`, même sans autre changement,
+    # pour que la tâche ne soit pas reproposée à la prochaine revue.
+    run_task_mod(t["uuid"], f"{mod_str} reviewed:now")
 
 # ─── Sections principales ─────────────────────────────────────────────────────
 
