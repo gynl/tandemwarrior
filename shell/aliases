@@ -2,6 +2,7 @@
 
 alias t='taskw'
 alias ta='taskw add '
+alias taf='taskw af'
 alias tc='task context'
 alias tcn='task context none'
 alias tcp='task context pro'

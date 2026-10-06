@@ -103,6 +103,11 @@ def get_task_summary_info():
 #  Matching UUID
 # --------------------------
 
+def af_mark(task):
+    """Ancre bleue pour une tâche auto-fill (+af)."""
+    return " [bold blue]⚓[/bold blue]" if "af" in task.get("tags", []) else ""
+
+
 def match_task_by_uuid(tasks, uuid_candidate):
     """
     Identifie une tâche Taskwarrior dont l'UUID correspond au préfixe fourni
@@ -234,7 +239,7 @@ def build_table():
     for t in paused_tasks:
         table.add_row(
             str(t.get("id", ".")),
-            "[orange1]∥ En pause[/orange1]",
+            f"[orange1]∥ En pause[/orange1]{af_mark(t)}",
             f"[white]{t.get('description', '')}[/white]"
         )
 
@@ -243,7 +248,7 @@ def build_table():
         h, m, s = parse_duration(duration)
         table.add_row(
             str(current_task.get("id", ".")),
-            "[bold green]▶ En cours[/bold green]",
+            f"[bold green]▶ En cours[/bold green]{af_mark(current_task)}",
             f"[bold white]{current_task.get('description','')}[/bold white] "
             f"([green]{h:02d}:{m:02d}:{s:02d}[/green])"
         )

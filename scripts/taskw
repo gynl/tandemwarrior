@@ -29,6 +29,33 @@ active_timew_ctxt_tag() {
     [[ "$tag" == ..* ]] && echo "$tag"
 }
 
+# Vrai si l'intervalle Timewarrior actif porte le tag donné
+timew_active_has_tag() {
+    local wanted="$1" t i
+    [[ "$(timew get dom.active)" == "1" ]] || return 1
+    for (( i = 1; i <= 20; i++ )); do
+        t=$(timew get "dom.active.tags.$i" 2>/dev/null)
+        [[ -z "$t" ]] && return 1
+        [[ "$t" == "$wanted" ]] && return 0
+    done
+    return 1
+}
+
+# Auto-fill (+af) : relance dans Timewarrior la tâche +af encore active dans
+# Taskwarrior, à l'heure de fin du dernier intervalle (pas besoin de `tw fill`)
+autofill_restart() {
+    local ctxt="$1" uuid desc tag end
+    [[ "$(timew get dom.active)" == "1" ]] && return 0
+    uuid=$(task +af +ACTIVE _uuids 2>/dev/null | head -n 1)
+    [[ -z "$uuid" ]] && return 0
+    desc=$(task _get "$uuid.description")
+    tag=".TW.${uuid:0:8}"
+    [[ -z "$ctxt" ]] && ctxt=$(ctxt_tag)
+    end=$(timew get dom.tracked.1.end 2>/dev/null)
+    timew start ${end:+"$end"} "$tag" ${ctxt:+"$ctxt"} "$desc"
+    echo "↺ Auto-fill : reprise de « $desc »."
+}
+
 # Sous-commande track
 # Usage 1 : t track <id> <HH:MM> - <HH:MM>   → timew track avec les tags de la tâche
 # Usage 2 : t track <id> @<N>                 → remplace les tags/desc de l'entrée @N par ceux de la tâche
@@ -105,6 +132,36 @@ for t in tags:
     exit 0
 fi
 
+# Tâche à démarrer en auto-fill ?
+# Usage : t <id> af   (ou t af <id>, cf. alias taf)
+# La tâche est démarrée et marquée +af : quand une autre tâche suivie dans
+# Timewarrior est arrêtée par `t xx stop` ou `t xx done`, elle redémarre seule.
+# Une seule tâche +af à la fois.
+if [[ "$1" == "af" && -n "$2" ]]; then
+    set -- "$2" af
+fi
+if [[ "$2" == "af" && -n "$1" ]]; then
+    uuid=$(task _get "$1.uuid")
+    if [[ -z "$uuid" ]]; then
+        echo "Erreur : tâche '$1' introuvable."
+        exit 1
+    fi
+    desc=$(task _get "$uuid.description")
+    tag=$(tw_tag "$uuid")
+    # Retire la marque des autres tâches
+    for other in $(task +af -COMPLETED -DELETED _uuids 2>/dev/null); do
+        [[ "$other" != "$uuid" ]] && task rc.confirmation=off "$other" modify -af
+    done
+    if ! timew_active_has_tag "$tag"; then
+        ctxttag=$(ctxt_tag)
+        timew start "$tag" ${ctxttag:+"$ctxttag"} "$desc"
+    fi
+    [[ -z "$(task +ACTIVE "uuid:$uuid" _uuids)" ]] && task "$uuid" start
+    task "$uuid" modify +af
+    refresh_tmux
+    exit 0
+fi
+
 # Tâche à démarrer ?
 if [[ "$2" == "start" && -n "$1" ]]; then
     desc=$(task _get "$1.description")
@@ -121,8 +178,12 @@ if [[ "$2" == "stop" && -n "$1" ]]; then
     desc=$(task _get "$1.description")
     tag=$(tw_tag "$1")
     ctxt_tag=$(active_timew_ctxt_tag)
+    timew_active_has_tag "$tag" && was_tracked=1
+    is_af=$(task +af "uuid:$(task _get "$1.uuid")" _uuids)
     timew stop "$tag" ${ctxt_tag:+"$ctxt_tag"} "$desc"
+    [[ -n "$is_af" ]] && task "$1" modify -af
     task "$1" stop
+    [[ -z "$is_af" && -n "$was_tracked" ]] && autofill_restart "$ctxt_tag"
     refresh_tmux
     exit 0
 fi
@@ -132,8 +193,12 @@ if [[ "$2" == "done" && -n "$1" ]]; then
     desc=$(task _get "$1.description")
     tag=$(tw_tag "$1")
     ctxt_tag=$(active_timew_ctxt_tag)
+    timew_active_has_tag "$tag" && was_tracked=1
+    is_af=$(task +af "uuid:$(task _get "$1.uuid")" _uuids)
     timew stop "$tag" ${ctxt_tag:+"$ctxt_tag"} "$desc"
+    [[ -n "$is_af" ]] && task "$1" modify -af
     task "$1" done
+    [[ -z "$is_af" && -n "$was_tracked" ]] && autofill_restart "$ctxt_tag"
     refresh_tmux
     exit 0
 fi
