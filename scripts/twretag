@@ -3,18 +3,31 @@
 twretag - Rename a tag in all timewarrior entries.
 
 Usage: twretag [options] <old_tag> <new_tag>
+       twretag --repair [options]
 
 Options:
   -n, --dry-run   Show what would be changed without modifying files
   -q, --quiet     Suppress output (except errors)
+  --repair        Repair lines written by older twretag versions
+                  (comma-separated tags) back to the native format
   -h, --help      Show this help message
+
+Every modified .data file is first copied to
+<timewarrior dir>/twretag-backup/<timestamp>/ (outside data/, so twsync
+does not commit it).
+
+In a terminal, changed tags are shown in red and lines left unchanged
+in green (set NO_COLOR to disable).
 """
+
+from __future__ import annotations
 
 import sys
 import os
 import re
-import glob
+import shutil
 import argparse
+from datetime import datetime
 from pathlib import Path
 
 
@@ -42,92 +55,262 @@ def get_data_dir() -> Path:
     )
 
 
-def parse_tags(tag_string: str) -> list[str]:
-    """Parse the tags field from a timewarrior data line."""
+# Native timewarrior interval format (tags are SPACE-separated and sorted,
+# quoted with "..." when needed, annotation comes after a second '#'):
+#   inc 20261001T090000Z - 20261001T100000Z # ..GS .TW.abcd1234 "tag deux"
+#   inc 20261001T110000Z - 20261001T120000Z # ..GS # "une note"
+#   inc 20261001T130000Z - 20261001T140000Z # # "annotation sans tag"
+#   inc 20261001T150000Z # ..GS                  (open interval)
+LINE_RE = re.compile(r'^(inc\s+\S+(?:\s+-\s+\S+)?)(?:\s+#(.*?))?\s*$')
+
+# Tags timewarrior writes without quotes; anything else gets quoted.
+BARE_TAG_RE = re.compile(r"[A-Za-z0-9.:@,']+")
+
+
+def parse_fields(rest: str) -> tuple[list[str], str | None]:
+    """
+    Parse what follows the first '#' of a data line.
+    Returns (tags, raw_annotation); raw_annotation is kept verbatim
+    (including its quotes) so it is written back unchanged.
+    Raises ValueError on an unterminated quoted tag.
+    """
     tags = []
-    # Tags are comma-separated, possibly quoted: "tag one","tag two",simpletag
-    for match in re.finditer(r'"([^"]*)"|([\w.@#:/-]+)', tag_string):
-        tag = match.group(1) if match.group(1) is not None else match.group(2)
-        tags.append(tag)
-    return tags
+    i, n = 0, len(rest)
+    while i < n:
+        if rest[i].isspace():
+            i += 1
+            continue
+        if rest[i] == '"':
+            j = i + 1
+            buf = []
+            while j < n and rest[j] != '"':
+                if rest[j] == "\\" and j + 1 < n and rest[j + 1] == '"':
+                    j += 1
+                buf.append(rest[j])
+                j += 1
+            if j >= n:
+                raise ValueError("unterminated quoted tag")
+            tags.append("".join(buf))
+            i = j + 1
+            continue
+        j = i
+        while j < n and not rest[j].isspace():
+            j += 1
+        token = rest[i:j]
+        if token == "#":
+            return tags, rest[j:].strip()
+        tags.append(token)
+        i = j
+    return tags, None
 
 
 def format_tag(tag: str) -> str:
-    """Format a single tag for the data file (quote if it contains spaces)."""
-    if " " in tag or "," in tag or '"' in tag:
-        escaped = tag.replace('"', '\\"')
-        return f'"{escaped}"'
-    return tag
+    """Format a single tag like timewarrior does (quote when needed)."""
+    if BARE_TAG_RE.fullmatch(tag):
+        return tag
+    return '"' + tag.replace('"', '\\"') + '"'
 
 
-def format_tags(tags: list[str]) -> str:
-    """Format a list of tags back to the timewarrior data format."""
-    return ",".join(format_tag(t) for t in tags)
+def format_line(prefix: str, tags: list[str], annotation: str | None) -> str:
+    """Build a native data line: sorted, de-duplicated, space-separated tags."""
+    line = prefix
+    tags = sorted(set(tags))
+    if tags:
+        line += " # " + " ".join(format_tag(t) for t in tags)
+    if annotation:
+        line += (" # " if tags else " # # ") + annotation
+    return line
 
 
-def process_line(line: str, old_tag: str, new_tag: str) -> tuple[str, bool]:
+def rename_line(line: str, old_tag: str, new_tag: str) -> tuple[str, bool]:
     """
     Process a single data line, replacing old_tag with new_tag.
     Returns (new_line, was_changed).
     """
-    # Timewarrior interval format:
-    # inc YYYYMMDDTHHMMSSZ - YYYYMMDDTHHMMSSZ # tag1,"tag two",...
-    # inc YYYYMMDDTHHMMSSZ # tag1,...          (open interval)
-    match = re.match(r'^(inc\s+\S+(?:\s+-\s+\S+)?\s+#\s*)(.*?)(\s*)$', line)
-    if not match:
+    match = LINE_RE.match(line)
+    if not match or match.group(2) is None:
         return line, False
 
-    prefix = match.group(1)
-    tag_part = match.group(2)
-    suffix = match.group(3)
-
-    tags = parse_tags(tag_part)
+    tags, annotation = parse_fields(match.group(2))
     if old_tag not in tags:
         return line, False
 
     new_tags = [new_tag if t == old_tag else t for t in tags]
-    new_line = prefix + format_tags(new_tags) + suffix
-    return new_line, True
+    return format_line(match.group(1), new_tags, annotation), True
+
+
+def split_legacy(rest: str) -> list[tuple[str, bool]] | None:
+    """
+    Split a field written by old twretag versions: tags joined by commas,
+    each either bare or "quoted". Returns [(value, was_quoted), ...], or None
+    when the field does not look like that format (no comma at top level,
+    or whitespace outside quotes, as in native lines).
+    """
+    items = []
+    i, n = 0, len(rest)
+    saw_comma = False
+    while i <= n:
+        if i < n and rest[i] == '"':
+            j = i + 1
+            buf = []
+            while j < n and rest[j] != '"':
+                if rest[j] == "\\" and j + 1 < n and rest[j + 1] == '"':
+                    j += 1
+                buf.append(rest[j])
+                j += 1
+            if j >= n:
+                raise ValueError("unterminated quote")
+            items.append(("".join(buf), True))
+            i = j + 1
+        else:
+            j = i
+            while j < n and rest[j] != ",":
+                if rest[j].isspace():
+                    return None
+                j += 1
+            items.append((rest[i:j], False))
+            i = j
+        if i < n:
+            if rest[i] != ",":
+                raise ValueError("unexpected character after quoted item")
+            saw_comma = True
+        i += 1
+    return items if saw_comma else None
+
+
+def repair_line(line: str) -> tuple[str, bool]:
+    """
+    Convert a comma-separated line written by old twretag back to the
+    native format. Returns (new_line, was_changed).
+    Raises ValueError when the line looks damaged but cannot be repaired
+    safely (it must then be fixed by hand).
+    """
+    match = LINE_RE.match(line)
+    if not match or match.group(2) is None:
+        return line, False
+
+    items = split_legacy(match.group(2).strip())
+    if items is None:
+        return line, False
+
+    for value, quoted in items:
+        if not value or (not quoted and ('"' in value or "\\" in value)):
+            raise ValueError("ambiguous content, fix by hand")
+
+    values = [v for v, _ in items]
+    annotation = None
+    if "#" in values:
+        idx = values.index("#")
+        after = values[idx + 1:]
+        if len(after) > 1:
+            raise ValueError("annotation was split, fix by hand")
+        values = values[:idx]
+        if after:
+            annotation = '"' + after[0].replace('"', '\\"') + '"'
+
+    return format_line(match.group(1), values, annotation), True
+
+
+def _use_color(stream) -> bool:
+    return stream.isatty() and "NO_COLOR" not in os.environ
+
+
+RED, GREEN, RESET = "\033[31m", "\033[32m", "\033[0m"
+
+
+TOKEN_RE = re.compile(r'"(?:\\"|[^"])*"|\S+')
+
+
+def highlight_change(old: str, new: str) -> str:
+    """Return new with the tokens (tags, '#', annotation) absent from old in red."""
+    if not _use_color(sys.stdout) or old == new:
+        return new
+    remaining = TOKEN_RE.findall(old)
+    out, pos = [], 0
+    for m in TOKEN_RE.finditer(new):
+        token = m.group()
+        out.append(new[pos:m.start()])
+        if token in remaining:
+            remaining.remove(token)
+            out.append(token)
+        else:
+            out.append(RED + token + RESET)
+        pos = m.end()
+    out.append(new[pos:])
+    return "".join(out)
+
+
+class Backup:
+    """Copy each data file once, before its first modification."""
+
+    def __init__(self, data_dir: Path):
+        stamp = datetime.now().strftime("%Y%m%dT%H%M%S")
+        self.dir = data_dir.parent / "twretag-backup" / stamp
+        self.used = False
+
+    def save(self, filepath: Path):
+        self.dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(filepath, self.dir / filepath.name)
+        self.used = True
 
 
 def process_file(
     filepath: Path,
-    old_tag: str,
-    new_tag: str,
+    transform,
     dry_run: bool,
     quiet: bool,
-) -> int:
-    """Process a single .data file. Returns number of modified entries."""
+    backup: Backup,
+) -> tuple[int, int]:
+    """
+    Apply transform to each line of a .data file.
+    Returns (modified entries, lines needing manual repair).
+    """
     with open(filepath, "r", encoding="utf-8") as f:
         lines = f.readlines()
 
     new_lines = []
     changed_count = 0
+    errors = 0
 
     for lineno, line in enumerate(lines, 1):
-        new_line, changed = process_line(line.rstrip("\n"), old_tag, new_tag)
+        raw = line.rstrip("\n")
+        try:
+            new_line, changed = transform(raw)
+        except ValueError as e:
+            errors += 1
+            label = "NOT CHANGED"
+            if _use_color(sys.stderr):
+                label = GREEN + label + RESET
+            print(f"  {filepath.name}:{lineno}  {label} ({e}): {raw}", file=sys.stderr)
+            new_line, changed = raw, False
+        if changed and new_line == raw:
+            changed = False
         if changed:
             changed_count += 1
             if not quiet:
-                print(f"  {filepath.name}:{lineno}  {line.rstrip()}")
-                print(f"  {'(dry-run) ' if dry_run else ''}→ {new_line}")
+                print(f"  {filepath.name}:{lineno}  {raw}")
+                print(f"  {'(dry-run) ' if dry_run else ''}→ {highlight_change(raw, new_line)}")
         new_lines.append(new_line + "\n")
 
     if changed_count > 0 and not dry_run:
+        backup.save(filepath)
         with open(filepath, "w", encoding="utf-8") as f:
             f.writelines(new_lines)
 
-    return changed_count
+    return changed_count, errors
 
 
 def main():
     parser = argparse.ArgumentParser(
         description="Rename a tag in all timewarrior entries.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog="Example:\n  twretag test test2\n  twretag --dry-run 'old tag' 'new tag'",
+        epilog=(
+            "Example:\n  twretag test test2\n  twretag --dry-run 'old tag' 'new tag'"
+            "\n  twretag --repair --dry-run"
+        ),
     )
-    parser.add_argument("old_tag", help="Tag to rename")
-    parser.add_argument("new_tag", help="New tag name")
+    parser.add_argument("old_tag", nargs="?", help="Tag to rename")
+    parser.add_argument("new_tag", nargs="?", help="New tag name")
     parser.add_argument(
         "-n", "--dry-run",
         action="store_true",
@@ -138,9 +321,14 @@ def main():
         action="store_true",
         help="Suppress output except errors",
     )
+    parser.add_argument(
+        "--repair",
+        action="store_true",
+        help="Fix comma-separated tags written by older twretag versions",
+    )
 
     # Inject "--" before positionals so values like "--GS" are not mistaken for flags.
-    known_flags = {"-n", "--dry-run", "-q", "--quiet", "-h", "--help"}
+    known_flags = {"-n", "--dry-run", "-q", "--quiet", "--repair", "-h", "--help"}
     flags, positionals = [], []
     skip = False
     for token in sys.argv[1:]:
@@ -154,9 +342,17 @@ def main():
             positionals.append(token)
     args = parser.parse_args(flags + ["--"] + positionals)
 
-    if args.old_tag == args.new_tag:
-        print("Error: old and new tag are identical.", file=sys.stderr)
-        sys.exit(1)
+    if args.repair:
+        if args.old_tag is not None:
+            parser.error("--repair takes no tag arguments")
+        transform = repair_line
+    else:
+        if args.new_tag is None:
+            parser.error("old_tag and new_tag are required")
+        if args.old_tag == args.new_tag:
+            print("Error: old and new tag are identical.", file=sys.stderr)
+            sys.exit(1)
+        transform = lambda line: rename_line(line, args.old_tag, args.new_tag)
 
     try:
         data_dir = get_data_dir()
@@ -171,20 +367,34 @@ def main():
 
     if not args.quiet:
         mode = " [DRY RUN]" if args.dry_run else ""
-        print(f"Renaming tag '{args.old_tag}' → '{args.new_tag}'{mode}")
+        if args.repair:
+            print(f"Repairing comma-separated tags{mode}")
+        else:
+            print(f"Renaming tag '{args.old_tag}' → '{args.new_tag}'{mode}")
         print(f"Data directory: {data_dir}\n")
 
+    backup = Backup(data_dir)
     total_changed = 0
+    total_errors = 0
     for filepath in data_files:
-        count = process_file(filepath, args.old_tag, args.new_tag, args.dry_run, args.quiet)
+        count, errors = process_file(filepath, transform, args.dry_run, args.quiet, backup)
         total_changed += count
+        total_errors += errors
 
     if not args.quiet:
         if total_changed == 0:
-            print(f"No entries found with tag '{args.old_tag}'.")
+            if args.repair:
+                print("No damaged entries found.")
+            else:
+                print(f"No entries found with tag '{args.old_tag}'.")
         else:
             action = "Would update" if args.dry_run else "Updated"
             print(f"\n{action} {total_changed} entr{'y' if total_changed == 1 else 'ies'}.")
+        if backup.used:
+            print(f"Backup of modified files: {backup.dir}")
+    if total_errors:
+        print(f"{total_errors} line(s) left unchanged, fix them by hand.", file=sys.stderr)
+        sys.exit(2)
 
 
 if __name__ == "__main__":
