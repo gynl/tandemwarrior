@@ -10,8 +10,8 @@ tmux new-session -s tasking \; \
   select-pane -t 2 \; \
   send-keys "taskfollow" C-m \; \
   select-pane -t 3 \; \
-  run-shell "sleep 0.2" \; \
-  clock-mode \; \
+  send-keys "tclock" C-m \; \
+  select-pane -d -t 3 \; \
   select-pane -t 4 \; \
   send-keys "tw2graph --live" C-m \; \
   select-pane -t 1 \; \

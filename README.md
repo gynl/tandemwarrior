@@ -105,6 +105,7 @@ tasking/
 ├── scripts/
 │   ├── eisenhower      # Eisenhower matrix display (priority × urgency)
 │   ├── taskctrl        # Interactive task quality review (priority, due date, etc.)
+│   ├── tclock          # Big-digit clock for the tmux session (replaces clock-mode)
 │   ├── taskfollow      # Live view of active tasks (Rich + Live)
 │   ├── taskw           # task + timew wrapper (synchronized start/stop/done)
 │   ├── tplanner        # HTML planner generated from task export
@@ -217,6 +218,10 @@ Exports a day's Timewarrior entries to a `.ics` calendar file. Options:
 | `--adjust` / `-a` | Pack entries back-to-back |
 | `--pause HH:MMPTxxM` | Insert a midday break when adjusting |
 | `--tags TAG` | Inclusive filter by tag (repeatable, OR logic) |
+
+### `tclock` — big-digit clock
+
+Shows the time in large digits (with seconds and the date when the pane is big enough). `start.sh` runs it in pane 3 instead of `tmux clock-mode`, which vanished on any key press or click, and disables keyboard input to that pane (`select-pane -d`). To type in that pane again: `tmux select-pane -e -t tasking:0.3`. Options: `--no-seconds`, `--no-date`.
 
 ### `tw2graph` — Timewarrior timeline
 
