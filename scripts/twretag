@@ -15,6 +15,9 @@ Options:
 Every modified .data file is first copied to
 <timewarrior dir>/twretag-backup/<timestamp>/ (outside data/, so twsync
 does not commit it).
+
+In a terminal, changed tags are shown in red and lines left unchanged
+in green (set NO_COLOR to disable).
 """
 
 from __future__ import annotations
@@ -208,6 +211,35 @@ def repair_line(line: str) -> tuple[str, bool]:
     return format_line(match.group(1), values, annotation), True
 
 
+def _use_color(stream) -> bool:
+    return stream.isatty() and "NO_COLOR" not in os.environ
+
+
+RED, GREEN, RESET = "\033[31m", "\033[32m", "\033[0m"
+
+
+TOKEN_RE = re.compile(r'"(?:\\"|[^"])*"|\S+')
+
+
+def highlight_change(old: str, new: str) -> str:
+    """Return new with the tokens (tags, '#', annotation) absent from old in red."""
+    if not _use_color(sys.stdout) or old == new:
+        return new
+    remaining = TOKEN_RE.findall(old)
+    out, pos = [], 0
+    for m in TOKEN_RE.finditer(new):
+        token = m.group()
+        out.append(new[pos:m.start()])
+        if token in remaining:
+            remaining.remove(token)
+            out.append(token)
+        else:
+            out.append(RED + token + RESET)
+        pos = m.end()
+    out.append(new[pos:])
+    return "".join(out)
+
+
 class Backup:
     """Copy each data file once, before its first modification."""
 
@@ -246,7 +278,10 @@ def process_file(
             new_line, changed = transform(raw)
         except ValueError as e:
             errors += 1
-            print(f"  {filepath.name}:{lineno}  NOT CHANGED ({e}): {raw}", file=sys.stderr)
+            label = "NOT CHANGED"
+            if _use_color(sys.stderr):
+                label = GREEN + label + RESET
+            print(f"  {filepath.name}:{lineno}  {label} ({e}): {raw}", file=sys.stderr)
             new_line, changed = raw, False
         if changed and new_line == raw:
             changed = False
@@ -254,7 +289,7 @@ def process_file(
             changed_count += 1
             if not quiet:
                 print(f"  {filepath.name}:{lineno}  {raw}")
-                print(f"  {'(dry-run) ' if dry_run else ''}→ {new_line}")
+                print(f"  {'(dry-run) ' if dry_run else ''}→ {highlight_change(raw, new_line)}")
         new_lines.append(new_line + "\n")
 
     if changed_count > 0 and not dry_run:
