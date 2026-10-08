@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""
+tclock — Horloge en grands chiffres, pensée pour un volet tmux.
+
+Remplace `tmux clock-mode`, qui disparaît à la première touche ou au premier
+clic. Ici l'affichage est un simple programme : start.sh désactive en plus
+l'entrée clavier du volet (`select-pane -d`), si bien que rien ne l'interrompt.
+
+S'adapte à la taille du volet :
+  - HH:MM:SS si la largeur le permet, sinon HH:MM, sinon texte simple ;
+  - date sur une ligne sous les chiffres s'il reste de la hauteur.
+
+Options :
+  --no-seconds   N'affiche jamais les secondes.
+  --no-date      N'affiche jamais la date.
+"""
+
+import argparse
+import shutil
+import time
+from datetime import datetime
+
+from rich.console import Console, Group
+from rich.live    import Live
+from rich.text    import Text
+
+DAY_NAMES   = ["lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim."]
+MONTH_NAMES = ["janv.", "févr.", "mars", "avr.", "mai", "juin",
+               "juil.", "août", "sept.", "oct.", "nov.", "déc."]
+
+STYLE_DIGITS = "bold cyan"
+STYLE_DATE   = "dim"
+
+# Police 5 lignes, 4 colonnes par chiffre (1 pour les deux-points).
+FONT = {
+    "0": ["████", "█  █", "█  █", "█  █", "████"],
+    "1": ["  █ ", " ██ ", "  █ ", "  █ ", " ███"],
+    "2": ["████", "   █", "████", "█   ", "████"],
+    "3": ["████", "   █", " ███", "   █", "████"],
+    "4": ["█  █", "█  █", "████", "   █", "   █"],
+    "5": ["████", "█   ", "████", "   █", "████"],
+    "6": ["████", "█   ", "████", "█  █", "████"],
+    "7": ["████", "   █", "  █ ", " █  ", " █  "],
+    "8": ["████", "█  █", "████", "█  █", "████"],
+    "9": ["████", "█  █", "████", "   █", "████"],
+    ":": [" ", "█", " ", "█", " "],
+}
+FONT_HEIGHT = 5
+
+
+def big_lines(s: str) -> list[str]:
+    """Assemble les glyphes de `s` en FONT_HEIGHT lignes (1 espace entre)."""
+    return [" ".join(FONT[c][row] for c in s) for row in range(FONT_HEIGHT)]
+
+
+def date_label(now: datetime) -> str:
+    return f"{DAY_NAMES[now.weekday()]} {now.day} {MONTH_NAMES[now.month - 1]}"
+
+
+class Clock:
+    """Redessinée à chaque rafraîchissement de Live, donc toujours à l'heure
+    et à la taille courante du volet."""
+
+    def __init__(self, seconds: bool, date: bool) -> None:
+        self.seconds = seconds
+        self.date    = date
+
+    def __rich_console__(self, console, options):
+        now  = datetime.now()
+        term = shutil.get_terminal_size((console.width, console.height))
+        w, h = term.columns, term.lines
+
+        lines = None
+        if h >= FONT_HEIGHT:
+            formats = (["%H:%M:%S"] if self.seconds else []) + ["%H:%M"]
+            for fmt in formats:
+                candidate = big_lines(now.strftime(fmt))
+                if len(candidate[0]) <= w:
+                    lines = candidate
+                    break
+
+        rows = []
+        if lines is None:
+            # Volet trop petit : repli sur une ligne de texte.
+            rows.append(Text(now.strftime("%H:%M:%S" if self.seconds else "%H:%M"),
+                             style=STYLE_DIGITS, justify="center"))
+            used = 1
+        else:
+            rows.extend(Text(line, style=STYLE_DIGITS, justify="center") for line in lines)
+            used = FONT_HEIGHT
+
+        if self.date and h > used:
+            rows.append(Text(date_label(now), style=STYLE_DATE, justify="center"))
+            used += 1
+
+        # Centrage vertical : lignes vides au-dessus.
+        pad = max(0, (h - used) // 2)
+        yield Group(*([Text("")] * pad), *rows)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Horloge en grands chiffres pour tmux.")
+    parser.add_argument("--no-seconds", action="store_true", help="Ne jamais afficher les secondes")
+    parser.add_argument("--no-date",    action="store_true", help="Ne jamais afficher la date")
+    args = parser.parse_args()
+
+    clock   = Clock(seconds=not args.no_seconds, date=not args.no_date)
+    console = Console()
+
+    # screen=True : écran alternatif redessiné en entier, comme taskfollow et
+    # tw2graph --live, sans restes après un redimensionnement.
+    with Live(clock, console=console, refresh_per_second=2, screen=True):
+        try:
+            while True:
+                time.sleep(0.5)
+        except KeyboardInterrupt:
+            pass
+
+
+if __name__ == "__main__":
+    main()
