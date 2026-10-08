@@ -21,7 +21,7 @@ from datetime import datetime, timezone
 from icalendar import Calendar, Event
 
 from twlib import (
-    LOCAL_TZ, TAG_PREFIX_CATEGORY, TAG_PREFIX_DESC,
+    LOCAL_TZ, TAG_PREFIX_CATEGORY, TAG_PREFIX_DESC, TAG_PREFIX_PROJECT,
     parse_tw_time, parse_pause,
     run_timewarrior, filter_by_tags,
     extend_pomodoro, adjust_entries,
@@ -59,6 +59,8 @@ def make_ics(entries: list[dict], category: str) -> bytes:
                 description = tag
             elif tag.startswith(TAG_PREFIX_CATEGORY):
                 event.add("categories", tag[len(TAG_PREFIX_CATEGORY):])
+            elif tag.startswith(TAG_PREFIX_PROJECT):
+                event.add("categories", tag[len(TAG_PREFIX_PROJECT):])
             else:
                 summary_parts.append(tag)
 
