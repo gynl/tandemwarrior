@@ -124,8 +124,11 @@ turg() {
     # Synchroniser Timewarrior (tag = TWXXXX par exemple)
     local uuid
     uuid=$(task "$new_id" _uuid | cut -d - -f1)
+    # Projet éventuel (posé par le contexte) : tag .P.<projet>
+    local prj
+    prj=$(task _get "$new_id.project")
 
-    timew start ${ctx_tag:+"$ctx_tag"} ".TW.$uuid" >/dev/null
+    timew start ${ctx_tag:+"$ctx_tag"} ${prj:+".P.$prj"} ".TW.$uuid" >/dev/null
 
     echo "🚨 Nouvelle tâche urgence créée : ID $new_id"
     echo "Timewarrior tag .TW.$uuid"
@@ -170,10 +173,14 @@ tren() {
     local tmpfile=$(mktemp)
     timew export :ids > "$tmpfile"
 
-    # Extraire les UUID des intervalles contenant TW$id
-    jq -r ".[] | select(.tags[]? == \".TW.$uuid\") | .id" "$tmpfile" | while read interval_id; do
-        timew untag @"$interval_id" :all
-        timew tag @"$interval_id" ".TW.$uuid" "$new_desc"
+    # Intervalles portant .TW.$uuid : on remplace la description (tags libres)
+    # en gardant les tags préfixés (.., .P., .TW.)
+    local interval_id free_tags
+    for interval_id in $(jq -r --arg t ".TW.$uuid" '.[] | select(any(.tags[]?; . == $t)) | .id' "$tmpfile"); do
+        mapfile -t free_tags < <(jq -r --argjson i "$interval_id" \
+            '.[] | select(.id == $i) | .tags[] | select(startswith(".") | not)' "$tmpfile")
+        (( ${#free_tags[@]} )) && timew untag @"$interval_id" "${free_tags[@]}"
+        timew tag @"$interval_id" "$new_desc"
     done
 
     rm -f "$tmpfile"
