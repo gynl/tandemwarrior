@@ -86,7 +86,12 @@ class Clock:
                              style=STYLE_DIGITS, justify="center"))
             used = 1
         else:
-            rows.extend(Text(line, style=STYLE_DIGITS, justify="center") for line in lines)
+            # Marge calculée une fois pour tout le bloc : justify="center"
+            # retire les espaces de fin de chaque ligne avant de centrer, ce
+            # qui décalait les lignes dont les glyphes finissent par un blanc.
+            margin = " " * max(0, (w - len(lines[0])) // 2)
+            rows.extend(Text(margin + line, style=STYLE_DIGITS, no_wrap=True,
+                             overflow="crop") for line in lines)
             used = FONT_HEIGHT
 
         if self.date and h > used:
