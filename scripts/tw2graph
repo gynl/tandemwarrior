@@ -437,22 +437,40 @@ def main() -> None:
 
         console = Console()
 
-        def render() -> Group:
-            term = shutil.get_terminal_size((console.width, console.height))
-            try:
-                days_data = build_days_data(args)
-            except SystemExit:
-                return Group(Text("Erreur Timewarrior.", style="red"))
-            if all(len(e) == 0 for _, e in days_data):
-                return Group(Text("Aucune entrée trouvée.", style="dim"))
-            lines = draw_all(days_data, term_width=term.columns, term_height=term.lines)
-            return Group(*[Text.from_ansi(line) for line in lines])
+        class Graph:
+            """Données relues toutes les `interval` s, dessin refait à chaque
+            rafraîchissement de Live pour suivre la taille du terminal."""
 
-        with Live(render(), console=console, refresh_per_second=1, screen=False) as live:
+            def __init__(self) -> None:
+                self.reload()
+
+            def reload(self) -> None:
+                try:
+                    self.days_data = build_days_data(args)
+                except SystemExit:
+                    self.days_data = None
+
+            def __rich_console__(self, console, options):
+                if self.days_data is None:
+                    yield Text("Erreur Timewarrior.", style="red")
+                    return
+                if all(len(e) == 0 for _, e in self.days_data):
+                    yield Text("Aucune entrée trouvée.", style="dim")
+                    return
+                term = shutil.get_terminal_size((console.width, console.height))
+                lines = draw_all(self.days_data, term_width=term.columns, term_height=term.lines)
+                yield Group(*[Text.from_ansi(line) for line in lines])
+
+        graph = Graph()
+
+        # screen=True : écran alternatif redessiné en entier à chaque
+        # rafraîchissement, sans lignes résiduelles après un redimensionnement
+        # (même correctif que taskfollow).
+        with Live(graph, console=console, refresh_per_second=1, screen=True):
             try:
                 while True:
                     time.sleep(args.interval)
-                    live.update(render())
+                    graph.reload()
             except KeyboardInterrupt:
                 pass
 
