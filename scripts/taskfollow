@@ -282,9 +282,11 @@ def build_table():
 #  Boucle principale
 # --------------------------
 
-console.clear()
-
-with Live(build_table(), refresh_per_second=1, console=console) as live:
+# screen=True : affichage dans l'écran alternatif, entièrement redessiné à
+# chaque rafraîchissement. Sans cela, Live remonte le curseur du nombre de
+# lignes du rendu précédent ; après un redimensionnement (tmux), les lignes
+# repliées faussent ce calcul et laissent des restes au-dessus du tableau.
+with Live(build_table(), refresh_per_second=1, console=console, screen=True) as live:
     while True:
         live.update(build_table())
         time.sleep(1)
