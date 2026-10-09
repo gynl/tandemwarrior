@@ -24,7 +24,7 @@ import sys
 from datetime import date, datetime, timedelta, timezone
 
 from twlib import (
-    LOCAL_TZ, TAG_PREFIX_CATEGORY, TAG_PREFIX_DESC,
+    LOCAL_TZ, TAG_PREFIX_DESC, TAG_PREFIXES,
     parse_tw_time, parse_pause,
     run_timewarrior, filter_by_tags,
     extend_pomodoro, adjust_entries,
@@ -126,7 +126,7 @@ def date_range(d1: date, d2: date) -> list[date]:
 
 def display_tag(tags: list[str]) -> str:
     for t in tags:
-        if not t.startswith(TAG_PREFIX_CATEGORY) and not t.startswith(TAG_PREFIX_DESC):
+        if not t.startswith(TAG_PREFIXES):
             return t
     return ""
 

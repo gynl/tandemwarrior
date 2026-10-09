@@ -82,9 +82,12 @@ export TASKW_PC_TAG="desktop"   # or "laptop", "server", etc.
 `taskw` supports multi-machine use: start a task on your desktop, stop it from a phone (Termux), etc.
 
 Each Timewarrior interval is tagged with:
-- `--<context>` — active Taskwarrior context at start time (`--home`, `--pro`, etc.)
-- `-TW-<uuid8>` — first 8 characters of the Taskwarrior task UUID
+- `..<context>` — active Taskwarrior context at start time (`..home`, `..pro`, etc.)
+- `.P.<project>` — Taskwarrior project, if any (`.P.Work.ClientA`)
+- `.TW.<uuid8>` — first 8 characters of the Taskwarrior task UUID
 - The task description
+
+Timewarrior sorts tags byte by byte, so these prefixes always come out in this order: context, project, task ID, then the description. Scripts identify each tag by its prefix, not by its position. `timew sum .P.Work` only matches that exact project; use `twsum --project Work` to include sub-projects.
 
 Sync `~/.timewarrior` between machines using Git (`twsync`), Syncthing, or a cloud folder. On Android, FolderSync works well. The data directory is lightweight; a 5-minute sync interval is usually sufficient.
 
@@ -229,7 +232,7 @@ Renders a colored terminal timeline of Timewarrior entries for one day or a date
 
 ### `twsum` — enriched summary
 
-Displays a Timewarrior summary similar to `timew sum`, with extra columns showing adjusted start/end times. Shares options with `tw2ics`.
+Displays a Timewarrior summary similar to `timew sum`, with extra columns showing adjusted start/end times. Shares options with `tw2ics`, plus `--project PROJECT` (repeatable) to filter on a project and its sub-projects.
 
 ### `twsync` — Git-based Timewarrior sync
 

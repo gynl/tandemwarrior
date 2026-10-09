@@ -23,6 +23,10 @@ LOCAL_TZ = ZoneInfo("Europe/Brussels")
 
 TAG_PREFIX_CATEGORY = ".."    # ex. --pro  → catégorie ICS / filtre
 TAG_PREFIX_DESC     = ".TW."  # ex. -TW-…  → description / identifiant de tâche
+TAG_PREFIX_PROJECT  = ".P."   # ex. .P.Work.ClientA → projet Taskwarrior
+# Ordre de tri Timewarrior (octet par octet) : ..ctx < .P.projet < .TW.uuid < titre
+
+TAG_PREFIXES = (TAG_PREFIX_CATEGORY, TAG_PREFIX_PROJECT, TAG_PREFIX_DESC)
 
 
 # ---------------------------------------------------------------------------
@@ -95,6 +99,23 @@ def filter_by_tags(entries: list[dict], tags: list[str]) -> list[dict]:
     if not tags:
         return entries
     return [e for e in entries if set(tags).intersection(e.get("tags", []))]
+
+
+def filter_by_projects(entries: list[dict], projects: list[str]) -> list[dict]:
+    """
+    Garde les entrées d'au moins un des projets (filtre OR), sous-projets
+    compris : « Work » retient .P.Work et .P.Work.ClientA, pas .P.Workshop.
+    """
+    if not projects:
+        return entries
+
+    def match(tag: str) -> bool:
+        if not tag.startswith(TAG_PREFIX_PROJECT):
+            return False
+        name = tag[len(TAG_PREFIX_PROJECT):]
+        return any(name == p or name.startswith(p + ".") for p in projects)
+
+    return [e for e in entries if any(match(t) for t in e.get("tags", []))]
 
 
 def extend_pomodoro(entry: dict) -> dict:

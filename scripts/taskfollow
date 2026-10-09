@@ -43,15 +43,26 @@ def get_timewarrior_active():
 
 def get_timewarrior_tags():
     """
-    Récupère le tag1 et le tag2 de la tâche active.
-    tag1 = "--<pc-id>-" (identifiant du pc)
-    tag2 = "-TW-<UUID>" (celui qui nous intéresse)
-    tag3 = description (parfois vide)
+    Récupère les tags de l'intervalle actif, classés par préfixe
+    (leur position varie selon la présence d'un contexte ou d'un projet) :
+      ctx   = "..<contexte>"
+      uuid  = "<uuid8>" tiré de ".TW.<uuid8>"
+      title = premier tag sans préfixe (description, parfois vide)
     """
-    tag1 = timew_get(["timew", "get", "dom.active.tags.1"])
-    tag2 = timew_get(["timew", "get", "dom.active.tags.2"])
-    tag3 = timew_get(["timew", "get", "dom.active.tags.3"])
-    return tag1, tag2, tag3
+    ctx = uuid = title = None
+    for i in range(1, 21):
+        tag = timew_get(["timew", "get", f"dom.active.tags.{i}"])
+        if not tag:
+            break
+        if tag.startswith(".."):
+            ctx = ctx or tag
+        elif tag.startswith(".TW."):
+            uuid = uuid or tag[len(".TW."):].strip().lower()
+        elif tag.startswith(".P."):
+            continue
+        elif title is None:
+            title = tag
+    return ctx, uuid, title
 
 
 def get_timewarrior_duration():
@@ -196,29 +207,24 @@ def build_table():
     tasks = get_active_tasks()
     active = get_timewarrior_active()
 
-    current_tag1 = None
-    current_tag2 = None
-    currett_tag3 = None
+    current_ctx = None
+    current_title = None
     current_uuid = None
     current_task = None
     duration = None
 
     if active:
         # Tags timewarrior
-        current_tag1, current_tag2, current_tag3 = get_timewarrior_tags()
+        current_ctx, current_uuid, current_title = get_timewarrior_tags()
         duration = get_timewarrior_duration()
 
-        # Extraction UUID depuis tag "-TW-<UUID>"
-        if current_tag2 and current_tag2.startswith(".TW."):
-            current_uuid = current_tag2[len(".TW."):].strip().lower()
-
-        # Matching via UUID
+        # Matching via UUID (tag ".TW.<uuid8>")
         current_task = match_task_by_uuid(tasks, current_uuid)
 
-        # Fallback par description si Timewarrior n'a pas le second tag
-        if not current_task and current_tag3:
+        # Fallback par description si Timewarrior n'a pas de tag .TW.
+        if not current_task and current_title:
             for t in tasks:
-                if t.get("description", "").strip() == current_tag3.strip():
+                if t.get("description", "").strip() == current_title.strip():
                     current_task = t
                     break
 
@@ -252,12 +258,12 @@ def build_table():
             f"[bold white]{current_task.get('description','')}[/bold white] "
             f"([green]{h:02d}:{m:02d}:{s:02d}[/green])"
         )
-    elif current_tag1 :
+    elif active:
         h, m, s = parse_duration(get_timewarrior_duration())
         table.add_row(
             f"[bold blue]timew[/bold blue]",
             "[bold blue]▶▶▶ [/bold blue]",
-            f"[bold white]{current_tag3 or current_tag1}[/bold white] "
+            f"[bold white]{current_title or current_ctx or '(sans titre)'}[/bold white] "
             f"([green]{h:02d}:{m:02d}:{s:02d}[/green])"
         )
 
