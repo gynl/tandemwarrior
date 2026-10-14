@@ -11,6 +11,8 @@ Options notables :
                            La pause est insérée après la première tâche qui se termine
                            à partir de l'heure de déclenchement.
   --tags TAG               Filtre inclusif (OR), répétable.
+  --project PROJET         Filtre sur le projet (.P.<projet>), sous-projets
+                           compris. Inclusif (OR), répétable.
   --regex REGEX / -r       Filtre par regex sur les tags (insensible à la
                            casse). Inclusif (OR), répétable.
 """
@@ -25,7 +27,8 @@ from icalendar import Calendar, Event
 from twlib import (
     LOCAL_TZ, TAG_PREFIX_CATEGORY, TAG_PREFIX_DESC, TAG_PREFIX_PROJECT,
     parse_tw_time, parse_pause,
-    run_timewarrior, filter_by_tags, filter_by_regex, compile_regex,
+    run_timewarrior, filter_by_tags, filter_by_projects,
+    filter_by_regex, compile_regex,
     extend_pomodoro, adjust_entries,
 )
 
@@ -111,6 +114,10 @@ def main() -> None:
         help="Filtre inclusif (OR), répétable : --tags pro --tags perso",
     )
     parser.add_argument(
+        "--project", "-P", action="append", default=[], metavar="PROJET",
+        help="Filtre sur le projet, sous-projets compris (OR), répétable : --project Work",
+    )
+    parser.add_argument(
         "--regex", "-r", action="append", default=[], metavar="REGEX", type=compile_regex,
         help=r"Filtre par regex sur les tags (OR, insensible à la casse), répétable : -r '\.P\.dev\.'",
     )
@@ -124,6 +131,7 @@ def main() -> None:
 
     data = run_timewarrior(args.date)
     data = filter_by_tags(data, args.tags)
+    data = filter_by_projects(data, args.project)
     data = filter_by_regex(data, args.regex)
 
     if args.pomodoro:

@@ -221,6 +221,7 @@ Exports a day's Timewarrior entries to a `.ics` calendar file. Options:
 | `--adjust` / `-a` | Pack entries back-to-back |
 | `--pause HH:MMPTxxM` | Insert a midday break when adjusting |
 | `--tags TAG` | Inclusive filter by tag (repeatable, OR logic) |
+| `--project PROJECT` / `-P` | Filter on a project and its sub-projects (repeatable, OR logic) |
 | `--regex REGEX` / `-r` | Keep entries with a tag matching the regex (case-insensitive, repeatable, OR logic) |
 
 ### `tclock` — big-digit clock
@@ -233,7 +234,7 @@ Renders a colored terminal timeline of Timewarrior entries for one day or a date
 
 ### `twsum` — enriched summary
 
-Displays a Timewarrior summary similar to `timew sum`, with extra columns showing adjusted start/end times. Shares options with `tw2ics`, plus `--project PROJECT` (repeatable) to filter on a project and its sub-projects. Example with `--regex`: `twsum --date "2026-01-01 - 2026-01-31" -r '\.P\.dev\.'` lists every development sub-project for January.
+Displays a Timewarrior summary similar to `timew sum`, with extra columns showing adjusted start/end times. Shares options with `tw2ics`, including `--project` and `--regex`. Example with `--regex`: `twsum --date "2026-01-01 - 2026-01-31" -r '\.P\.dev\.'` lists every development sub-project for January.
 
 ### `twsync` — Git-based Timewarrior sync
 
