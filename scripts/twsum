@@ -11,6 +11,8 @@ Options (mêmes que tw2ics) :
   --tags TAG               Filtre inclusif (OR), répétable.
   --project PROJET         Filtre sur le projet (.P.<projet>), sous-projets
                            compris. Inclusif (OR), répétable.
+  --regex REGEX / -r       Filtre par regex sur les tags (insensible à la
+                           casse). Inclusif (OR), répétable.
 """
 
 import argparse
@@ -27,6 +29,7 @@ from twlib import (
     LOCAL_TZ, TAG_PREFIX_CATEGORY, TAG_PREFIX_DESC,
     parse_tw_time, parse_pause,
     run_timewarrior, filter_by_tags, filter_by_projects,
+    filter_by_regex, compile_regex,
     extend_pomodoro, adjust_entries,
 )
 
@@ -373,6 +376,10 @@ def main() -> None:
         "--project", "-P", action="append", default=[], metavar="PROJET",
         help="Filtre sur le projet, sous-projets compris (OR), répétable : --project Work",
     )
+    parser.add_argument(
+        "--regex", "-r", action="append", default=[], metavar="REGEX", type=compile_regex,
+        help=r"Filtre par regex sur les tags (OR, insensible à la casse), répétable : -r '\.P\.dev\.'",
+    )
     args = parser.parse_args()
 
     pause_spec = None
@@ -394,6 +401,7 @@ def main() -> None:
     orig_data = run_timewarrior(date_arg)
     orig_data = filter_by_tags(orig_data, args.tags)
     orig_data = filter_by_projects(orig_data, args.project)
+    orig_data = filter_by_regex(orig_data, args.regex)
     orig_data = [e for e in orig_data if "start" in e]
 
     mod_data = list(orig_data)

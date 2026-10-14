@@ -118,6 +118,28 @@ def filter_by_projects(entries: list[dict], projects: list[str]) -> list[dict]:
     return [e for e in entries if any(match(t) for t in e.get("tags", []))]
 
 
+def compile_regex(pattern: str) -> re.Pattern:
+    """Type argparse : compile une regex (insensible à la casse, comme ``grep -i``)."""
+    try:
+        return re.compile(pattern, re.IGNORECASE)
+    except re.error as e:
+        raise argparse.ArgumentTypeError(f"Regex invalide : {pattern!r} ({e})")
+
+
+def filter_by_regex(entries: list[dict], patterns: list[re.Pattern]) -> list[dict]:
+    """
+    Garde les entrées dont au moins un tag contient une correspondance avec
+    au moins une des regex (filtre OR, recherche partielle comme ``grep``) :
+    « \\.P\\.dev\\. » retient .P.dev.web et .P.dev.api.
+    """
+    if not patterns:
+        return entries
+    return [
+        e for e in entries
+        if any(p.search(t) for p in patterns for t in e.get("tags", []))
+    ]
+
+
 def extend_pomodoro(entry: dict) -> dict:
     """Ajoute un bonus de temps Pomodoro à une entrée terminée.
 

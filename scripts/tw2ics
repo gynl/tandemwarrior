@@ -11,6 +11,8 @@ Options notables :
                            La pause est insérée après la première tâche qui se termine
                            à partir de l'heure de déclenchement.
   --tags TAG               Filtre inclusif (OR), répétable.
+  --regex REGEX / -r       Filtre par regex sur les tags (insensible à la
+                           casse). Inclusif (OR), répétable.
 """
 
 import argparse
@@ -23,7 +25,7 @@ from icalendar import Calendar, Event
 from twlib import (
     LOCAL_TZ, TAG_PREFIX_CATEGORY, TAG_PREFIX_DESC, TAG_PREFIX_PROJECT,
     parse_tw_time, parse_pause,
-    run_timewarrior, filter_by_tags,
+    run_timewarrior, filter_by_tags, filter_by_regex, compile_regex,
     extend_pomodoro, adjust_entries,
 )
 
@@ -108,6 +110,10 @@ def main() -> None:
         "--tags", "-t", action="append", default=[], metavar="TAG",
         help="Filtre inclusif (OR), répétable : --tags pro --tags perso",
     )
+    parser.add_argument(
+        "--regex", "-r", action="append", default=[], metavar="REGEX", type=compile_regex,
+        help=r"Filtre par regex sur les tags (OR, insensible à la casse), répétable : -r '\.P\.dev\.'",
+    )
     args = parser.parse_args()
 
     pause_spec = None
@@ -118,6 +124,7 @@ def main() -> None:
 
     data = run_timewarrior(args.date)
     data = filter_by_tags(data, args.tags)
+    data = filter_by_regex(data, args.regex)
 
     if args.pomodoro:
         data = [extend_pomodoro(e) for e in data]

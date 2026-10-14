@@ -14,6 +14,8 @@ Options (identiques à tw2ics pour rester cohérent) :
   --adjust   / -a          Recale les entrées bout à bout (par jour).
   --pause HH:MMPTxxM       (avec --adjust) Insère une pause méridienne.
   --tags TAG               Filtre inclusif (OR), répétable.
+  --regex REGEX / -r       Filtre par regex sur les tags (insensible à la
+                           casse). Inclusif (OR), répétable.
 """
 
 import argparse
@@ -26,7 +28,7 @@ from datetime import date, datetime, timedelta, timezone
 from twlib import (
     LOCAL_TZ, TAG_PREFIX_DESC, TAG_PREFIXES,
     parse_tw_time, parse_pause,
-    run_timewarrior, filter_by_tags,
+    run_timewarrior, filter_by_tags, filter_by_regex, compile_regex,
     extend_pomodoro, adjust_entries,
 )
 
@@ -386,6 +388,7 @@ def build_days_data(args) -> list[tuple[date, list[dict]]]:
     for d in date_range(*parse_date_arg(args.date)):
         raw  = run_timewarrior(d.isoformat())
         data = filter_by_tags(raw, args.tags)
+        data = filter_by_regex(data, args.regex)
         if args.pomodoro:
             data = [extend_pomodoro(e) for e in data]
         if args.adjust:
@@ -415,6 +418,8 @@ def main() -> None:
                         help="Pause méridienne (requiert --adjust). Ex. : 12:00PT45M")
     parser.add_argument("--tags", "-t", action="append", default=[], metavar="TAG",
                         help="Filtre inclusif (OR), répétable : --tags pro --tags perso")
+    parser.add_argument("--regex", "-r", action="append", default=[], metavar="REGEX", type=compile_regex,
+                        help=r"Filtre par regex sur les tags (OR, insensible à la casse), répétable : -r '\.P\.dev\.'")
     parser.add_argument("--live", "-l", action="store_true",
                         help="Mode live : rafraîchissement continu via Rich Live (Ctrl-C pour quitter)")
     parser.add_argument("--interval", "-i", type=float, default=5.0, metavar="SEC",
