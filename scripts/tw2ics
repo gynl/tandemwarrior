@@ -3,6 +3,7 @@
 tw2ics — Exporte les entrées Timewarrior d'une journée vers un fichier .ics.
 
 Options notables :
+  --all      / -A          Toutes les dates (équivalent de :all de Timewarrior).
   --pomodoro / -p          Ajoute un bonus de temps à chaque entrée (style Pomodoro).
   --adjust   / -a          Recale les entrées bout à bout.
   --pause HH:MMPTxxM       (avec --adjust) Insère une pause méridienne.
@@ -25,7 +26,7 @@ from datetime import datetime, timezone
 from icalendar import Calendar, Event
 
 from twlib import (
-    LOCAL_TZ, TAG_PREFIX_CATEGORY, TAG_PREFIX_DESC, TAG_PREFIX_PROJECT,
+    LOCAL_TZ, ALL_DATES, TAG_PREFIX_CATEGORY, TAG_PREFIX_DESC, TAG_PREFIX_PROJECT,
     parse_tw_time, parse_pause,
     run_timewarrior, filter_by_tags, filter_by_projects,
     filter_by_regex, compile_regex,
@@ -87,9 +88,14 @@ def main() -> None:
         description="Exporte les entrées Timewarrior d'une journée vers un fichier .ics.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument(
+    dates = parser.add_mutually_exclusive_group()
+    dates.add_argument(
         "--date", "-d", default="today",
         help="Date au format YYYY-MM-DD (défaut : today)",
+    )
+    dates.add_argument(
+        "--all", "-A", action="store_true",
+        help="Toutes les dates (équivalent de :all de Timewarrior)",
     )
     parser.add_argument(
         "--pomodoro", "-p", action="store_true",
@@ -129,7 +135,7 @@ def main() -> None:
             parser.error("--pause requiert --adjust")
         pause_spec = parse_pause(args.pause)
 
-    data = run_timewarrior(args.date)
+    data = run_timewarrior(ALL_DATES if args.all else args.date)
     data = filter_by_tags(data, args.tags)
     data = filter_by_projects(data, args.project)
     data = filter_by_regex(data, args.regex)
@@ -142,7 +148,7 @@ def main() -> None:
     ics_bytes = make_ics(data, args.category)
 
     tag_suffix = ("+" + "+".join(t.lstrip(".") for t in args.tags)) if args.tags else ""
-    base_name  = args.title if args.title else args.date
+    base_name  = args.title or ("all" if args.all else args.date)
     pc_tag     = os.getenv("TASKW_PC_TAG", "")
     filename   = os.path.join(
         os.path.expanduser("~"), ".tw_exports",

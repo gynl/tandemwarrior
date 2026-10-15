@@ -217,6 +217,7 @@ Exports a day's Timewarrior entries to a `.ics` calendar file. Options:
 | Option | Description |
 |--------|-------------|
 | `--date YYYY-MM-DD` | Target date (default: today) |
+| `--all` / `-A` | All dates, like Timewarrior's `:all` (tw2graph shows only days with entries) |
 | `--pomodoro` / `-p` | Add Pomodoro time bonus to each entry |
 | `--adjust` / `-a` | Pack entries back-to-back |
 | `--pause HH:MMPTxxM` | Insert a midday break when adjusting |

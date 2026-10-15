@@ -10,6 +10,8 @@ Deux morceaux d'une même tâche (même tag -TW-) partagent la même couleur.
 Options (identiques à tw2ics pour rester cohérent) :
   --date DATE              Une date YYYY-MM-DD  OU  une plage YYYY-MM-DD - YYYY-MM-DD
                            (défaut : today)
+  --all      / -A          Toutes les dates ayant au moins une entrée
+                           (équivalent de :all de Timewarrior).
   --pomodoro / -p          Ajoute un bonus Pomodoro à chaque entrée.
   --adjust   / -a          Recale les entrées bout à bout (par jour).
   --pause HH:MMPTxxM       (avec --adjust) Insère une pause méridienne.
@@ -28,7 +30,7 @@ import sys
 from datetime import date, datetime, timedelta, timezone
 
 from twlib import (
-    LOCAL_TZ, TAG_PREFIX_DESC, TAG_PREFIXES,
+    LOCAL_TZ, TAG_PREFIX_DESC, TAG_PREFIXES, ALL_DATES,
     parse_tw_time, parse_pause,
     run_timewarrior, filter_by_tags, filter_by_projects,
     filter_by_regex, compile_regex,
@@ -385,11 +387,29 @@ def draw_all(days_data: list[tuple[date, list[dict]]], term_width: int = 0, term
 # Point d'entrée
 # ---------------------------------------------------------------------------
 
+def all_days_raw() -> list[tuple[date, list[dict]]]:
+    """
+    Un seul ``timew export :all``, regroupé par jour local de début.
+    Seuls les jours ayant au moins une entrée sont retenus.
+    """
+    by_day: dict[date, list[dict]] = {}
+    for e in run_timewarrior(ALL_DATES):
+        d = parse_tw_time(e["start"]).astimezone(LOCAL_TZ).date()
+        by_day.setdefault(d, []).append(e)
+    return sorted(by_day.items())
+
+
 def build_days_data(args) -> list[tuple[date, list[dict]]]:
     """Collecte et prépare les données Timewarrior selon les args."""
+    if args.all:
+        raw_days = all_days_raw()
+    else:
+        raw_days = [
+            (d, run_timewarrior(d.isoformat()))
+            for d in date_range(*parse_date_arg(args.date))
+        ]
     days_data: list[tuple[date, list[dict]]] = []
-    for d in date_range(*parse_date_arg(args.date)):
-        raw  = run_timewarrior(d.isoformat())
+    for d, raw in raw_days:
         data = filter_by_tags(raw, args.tags)
         data = filter_by_projects(data, args.project)
         data = filter_by_regex(data, args.regex)
@@ -407,13 +427,16 @@ def main() -> None:
         description="Affiche une timeline colorée des entrées Timewarrior.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument(
+    dates = parser.add_mutually_exclusive_group()
+    dates.add_argument(
         "--date", "-d", default="today",
         help=(
             "Une date YYYY-MM-DD, 'today', ou une plage YYYY-MM-DD - YYYY-MM-DD "
             "(défaut : today)"
         ),
     )
+    dates.add_argument("--all", "-A", action="store_true",
+                       help="Toutes les dates ayant au moins une entrée (équivalent de :all)")
     parser.add_argument("--pomodoro", "-p", action="store_true",
                         help="Ajoute un bonus Pomodoro à chaque entrée")
     parser.add_argument("--adjust", "-a", action="store_true",

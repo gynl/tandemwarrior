@@ -28,6 +28,8 @@ TAG_PREFIX_PROJECT  = ".P."   # ex. .P.Work.ClientA → projet Taskwarrior
 
 TAG_PREFIXES = (TAG_PREFIX_CATEGORY, TAG_PREFIX_PROJECT, TAG_PREFIX_DESC)
 
+ALL_DATES = ":all"  # plage Timewarrior couvrant toutes les dates (--all)
+
 
 # ---------------------------------------------------------------------------
 # Parsing
