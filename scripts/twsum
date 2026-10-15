@@ -5,12 +5,15 @@ enrichi de trois colonnes montrant les horaires recalés.
 
 Options (mêmes que tw2ics) :
   --date DATE              Date YYYY-MM-DD (défaut : today)
+  --all      / -A          Toutes les dates (équivalent de :all de Timewarrior).
   --pomodoro / -p          Ajoute un bonus Pomodoro à chaque entrée.
   --adjust   / -a          Recale les entrées bout à bout.
   --pause HH:MMPTxxM       (avec --adjust) Insère une pause méridienne.
   --tags TAG               Filtre inclusif (OR), répétable.
   --project PROJET         Filtre sur le projet (.P.<projet>), sous-projets
                            compris. Inclusif (OR), répétable.
+  --regex REGEX / -r       Filtre par regex sur les tags (insensible à la
+                           casse). Inclusif (OR), répétable.
 """
 
 import argparse
@@ -24,9 +27,10 @@ from rich import box
 from rich.text import Text
 
 from twlib import (
-    LOCAL_TZ, TAG_PREFIX_CATEGORY, TAG_PREFIX_DESC,
+    LOCAL_TZ, TAG_PREFIX_CATEGORY, TAG_PREFIX_DESC, ALL_DATES,
     parse_tw_time, parse_pause,
     run_timewarrior, filter_by_tags, filter_by_projects,
+    filter_by_regex, compile_regex,
     extend_pomodoro, adjust_entries,
 )
 
@@ -342,12 +346,17 @@ def main() -> None:
         description="Résumé Timewarrior enrichi avec horaires recalés.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument(
+    dates = parser.add_mutually_exclusive_group()
+    dates.add_argument(
         "--date", "-d", default="today",
         help=(
             "Date ou plage de dates (défaut : today). "
             "Formats acceptés : YYYY-MM-DD  ou  YYYY-MM-DD - YYYY-MM-DD"
         ),
+    )
+    dates.add_argument(
+        "--all", "-A", action="store_true",
+        help="Toutes les dates (équivalent de :all de Timewarrior)",
     )
     parser.add_argument(
         "--pomodoro", "-p", action="store_true",
@@ -373,6 +382,10 @@ def main() -> None:
         "--project", "-P", action="append", default=[], metavar="PROJET",
         help="Filtre sur le projet, sous-projets compris (OR), répétable : --project Work",
     )
+    parser.add_argument(
+        "--regex", "-r", action="append", default=[], metavar="REGEX", type=compile_regex,
+        help=r"Filtre par regex sur les tags (OR, insensible à la casse), répétable : -r '\.P\.dev\.'",
+    )
     args = parser.parse_args()
 
     pause_spec = None
@@ -383,7 +396,7 @@ def main() -> None:
 
     # Normalise la plage de dates avant de l'envoyer à timew export.
     # Accepte : "2026-05-01 - 2026-05-30" ou "2026-05-01-2026-05-30"
-    date_arg = args.date.strip()
+    date_arg = ALL_DATES if args.all else args.date.strip()
     range_match = re.match(
         r"^(\d{4}-\d{2}-\d{2})\s*-\s*(\d{4}-\d{2}-\d{2})$",
         date_arg,
@@ -394,6 +407,7 @@ def main() -> None:
     orig_data = run_timewarrior(date_arg)
     orig_data = filter_by_tags(orig_data, args.tags)
     orig_data = filter_by_projects(orig_data, args.project)
+    orig_data = filter_by_regex(orig_data, args.regex)
     orig_data = [e for e in orig_data if "start" in e]
 
     mod_data = list(orig_data)
