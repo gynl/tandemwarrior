@@ -127,12 +127,14 @@ def select_overdue_scheduled(tasks: list[dict]) -> list[dict]:
     candidates.sort(key=lambda t: parse_tw_date(t.get("scheduled")))
     return candidates[:N_OVERDUE_SCH]
 
-def select_stale(tasks: list[dict]) -> list[dict]:
+def select_stale(tasks: list[dict], exclude: set[str] = frozenset()) -> list[dict]:
     """
     Tâches non éditées depuis le plus longtemps.
     Triées par modified croissant (les plus vieilles en premier).
+    Les tâches dont l'uuid est dans `exclude` (déjà revues) sont ignorées.
     """
-    with_modified = [t for t in tasks if t.get("modified")]
+    with_modified = [t for t in tasks
+                     if t.get("modified") and t.get("uuid") not in exclude]
     with_modified.sort(key=lambda t: parse_tw_date(t.get("modified")))
     return with_modified[:N_STALE]
 
@@ -234,13 +236,14 @@ def prompt_mod(t: dict) -> None:
 
 # ─── Sections principales ─────────────────────────────────────────────────────
 
-def section_overdue_scheduled(tasks: list[dict]) -> None:
+def section_overdue_scheduled(tasks: list[dict]) -> set[str]:
+    """Traite les tâches en retard et renvoie les uuid des tâches revues."""
     console.print(Rule("[bold]1 · Scheduled en retard[/bold]", style="cyan"))
     candidates = select_overdue_scheduled(tasks)
 
     if not candidates:
         console.print("  [green]✓ Aucune tâche scheduled en retard.[/green]\n")
-        return
+        return set()
 
     console.print(
         f"  [dim]{len(candidates)} tâche(s) dont le scheduled est dépassé.[/dim]\n"
@@ -253,9 +256,11 @@ def section_overdue_scheduled(tasks: list[dict]) -> None:
         prompt_reschedule(t)
         console.print()
 
-def section_stale(tasks: list[dict]) -> None:
+    return {t["uuid"] for t in candidates}
+
+def section_stale(tasks: list[dict], exclude: set[str] = frozenset()) -> None:
     console.print(Rule("[bold]2 · Non éditées depuis longtemps[/bold]", style="yellow"))
-    candidates = select_stale(tasks)
+    candidates = select_stale(tasks, exclude)
 
     if not candidates:
         console.print("  [green]✓ Aucune tâche à réviser.[/green]\n")
@@ -286,8 +291,8 @@ def main() -> None:
     pending = [t for t in tasks if t.get("status") == "pending"]
     console.print(f"  [dim]{len(pending)} tâches actives chargées.[/dim]\n")
 
-    section_overdue_scheduled(pending)
-    section_stale(pending)
+    reviewed = section_overdue_scheduled(pending)
+    section_stale(pending, exclude=reviewed)
 
     console.print(Rule(style="dim"))
     console.print("  [bold green]Revue terminée. Bonne journée ![/bold green]\n")
