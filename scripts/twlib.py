@@ -36,8 +36,17 @@ ALL_DATES = ":all"  # plage Timewarrior couvrant toutes les dates (--all)
 # ---------------------------------------------------------------------------
 
 def parse_tw_time(s: str) -> datetime:
-    """Convertit une date Timewarrior (ISO 8601 / suffixe Z) en datetime UTC-aware."""
-    return datetime.fromisoformat(s.replace("Z", "+00:00"))
+    """Convertit une date Timewarrior (ISO 8601 / suffixe Z) en datetime UTC-aware.
+
+    Timewarrior exporte le format compact ``20261013T064327Z``, que
+    ``datetime.fromisoformat`` n'accepte qu'à partir de Python 3.11 ;
+    on le lit donc avec ``strptime``, et on garde ``fromisoformat`` pour
+    la forme étendue (``2026-10-13T06:43:27Z``).
+    """
+    try:
+        return datetime.strptime(s, "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return datetime.fromisoformat(s.replace("Z", "+00:00"))
 
 
 def parse_pause(spec: str) -> tuple[int, int, timedelta]:
