@@ -268,7 +268,7 @@ def build_table():
         )
 
 
-    if len(paused_tasks) == 0 and not current_task:
+    if len(paused_tasks) == 0 and not current_task and not active:
         table.add_row("-","🔲","[italic grey]Pas de tâche en cours[/italic grey]")
 
     # Informations locales + synchro
