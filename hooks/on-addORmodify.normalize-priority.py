@@ -51,7 +51,7 @@ def main():
             )
             sys.exit(1)
 
-    sys.stdout.write(json.dumps(task) + "\n")
+    sys.stdout.write(json.dumps(task, ensure_ascii=False) + "\n")
 
 
 if __name__ == "__main__":
