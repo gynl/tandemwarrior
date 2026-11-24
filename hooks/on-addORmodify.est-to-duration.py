@@ -131,7 +131,7 @@ def process(task: dict) -> dict:
                 f"Hook est-to-duration : valeur 'est' invalide ({est_raw!r}) — {e}",
                 file=sys.stderr,
             )
-            print(json.dumps(task))
+            print(json.dumps(task, ensure_ascii=False))
             sys.exit(0)
 
         duration = est_units_to_iso(est_value)
@@ -155,7 +155,7 @@ def main():
         sys.exit(1)
 
     task = process(task)
-    print(json.dumps(task))
+    print(json.dumps(task, ensure_ascii=False))
     sys.exit(0)
 
 
