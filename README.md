@@ -288,4 +288,4 @@ See `win/readme.md` for setup instructions.
 
 ## License
 
-[GPL-3.0](LICENSE)
+[MIT](LICENSE)
