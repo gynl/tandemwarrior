@@ -14,21 +14,21 @@
 data.location=~/.task
 
 # Color theme (uncomment one to use)
-#include /home/gnl/taskwarrior/doc/rc/light-16.theme
-#include /home/gnl/taskwarrior/doc/rc/light-256.theme
-#include /home/gnl/taskwarrior/doc/rc/dark-16.theme
+#include $HOME/taskwarrior/doc/rc/light-16.theme
+#include $HOME/taskwarrior/doc/rc/light-256.theme
+#include $HOME/taskwarrior/doc/rc/dark-16.theme
 #include $HOME/taskwarrior/doc/rc/dark-256.theme
-#include /home/gnl/taskwarrior/doc/rc/dark-red-256.theme
-#include /home/gnl/taskwarrior/doc/rc/bubblegum-256.theme
-#include /home/gnl/taskwarrior/doc/rc/dark-green-256.theme
-#include /home/gnl/taskwarrior/doc/rc/dark-blue-256.theme
-#include /home/gnl/taskwarrior/doc/rc/dark-violets-256.theme
-#include /home/gnl/taskwarrior/doc/rc/dark-yellow-green.theme
-#include /home/gnl/taskwarrior/doc/rc/dark-gray-256.theme
-#include /home/gnl/taskwarrior/doc/rc/dark-gray-blue-256.theme
-#include /home/gnl/taskwarrior/doc/rc/solarized-dark-256.theme
-#include /home/gnl/taskwarrior/doc/rc/solarized-light-256.theme
-#include /home/gnl/taskwarrior/doc/rc/no-color.theme
+#include $HOME/taskwarrior/doc/rc/dark-red-256.theme
+#include $HOME/taskwarrior/doc/rc/bubblegum-256.theme
+#include $HOME/taskwarrior/doc/rc/dark-green-256.theme
+#include $HOME/taskwarrior/doc/rc/dark-blue-256.theme
+#include $HOME/taskwarrior/doc/rc/dark-violets-256.theme
+#include $HOME/taskwarrior/doc/rc/dark-yellow-green.theme
+#include $HOME/taskwarrior/doc/rc/dark-gray-256.theme
+#include $HOME/taskwarrior/doc/rc/dark-gray-blue-256.theme
+#include $HOME/taskwarrior/doc/rc/solarized-dark-256.theme
+#include $HOME/taskwarrior/doc/rc/solarized-light-256.theme
+#include $HOME/taskwarrior/doc/rc/no-color.theme
 
 timewarrior=1
 include ~/.taskrc_credentials

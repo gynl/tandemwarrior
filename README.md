@@ -180,10 +180,6 @@ Interactively walks through pending tasks and flags issues: missing context tag,
 
 Real-time display (Rich Live) of currently active tasks, with Timewarrior integration status.
 
-### `taskreport` — work session report
-
-Reconstructs work sessions from Taskwarrior annotation history. Useful for end-of-day reporting.
-
 ### `tplanner` — HTML planner
 
 Generates an HTML planning view from a `task export` JSON. Supports a custom recurrence engine (`cp:` and `anchor:` UDAs) for recurring task projection. Open in browser with:
@@ -231,7 +227,7 @@ Shows the time in large digits (with seconds and the date when the pane is big e
 
 ### `tw2graph` — Timewarrior timeline
 
-Renders a colored terminal timeline of Timewarrior entries for one day or a date range. Shares the same options as `tw2ics`. Tasks with the same `-TW-` identifier share a color across the timeline.
+Renders a colored terminal timeline of Timewarrior entries for one day or a date range. Shares the same options as `tw2ics`. Tasks with the same `.TW.` identifier share a color across the timeline.
 
 ### `twsum` — enriched summary
 
