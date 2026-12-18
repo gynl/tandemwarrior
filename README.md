@@ -1,4 +1,4 @@
-# tasking
+# tandemwarrior
 
 Personal configuration and toolset for [Taskwarrior](https://taskwarrior.org/) and [Timewarrior](https://timewarrior.net/): configs, hooks, scripts, and shell utilities.
 
@@ -8,7 +8,7 @@ Personal configuration and toolset for [Taskwarrior](https://taskwarrior.org/) a
 
 ## Overview
 
-`tasking` ties together Taskwarrior and Timewarrior into a cohesive daily workflow:
+`tandemwarrior` ties together Taskwarrior and Timewarrior into a cohesive daily workflow:
 
 - **Unified task/time tracking** — starting or stopping a task in Taskwarrior automatically triggers Timewarrior, with context and task tags propagated automatically.
 - **Eisenhower matrix** — a rich terminal view of tasks organized by priority and urgency.
@@ -36,8 +36,10 @@ Personal configuration and toolset for [Taskwarrior](https://taskwarrior.org/) a
 ## Installation
 
 ```bash
-git clone https://github.com/gynl/tasking.git ~/tasking
+git clone https://github.com/gynl/tandemwarrior.git ~/tasking
 ```
+
+> The paths below and `win/tasksync.vbs` assume the repository lives in `~/tasking`. If you clone it elsewhere, adjust them.
 
 ### 1. Configuration symlinks
 
@@ -96,7 +98,7 @@ Sync `~/.timewarrior` between machines using Git (`twsync`), Syncthing, or a clo
 ## Repository structure
 
 ```
-tasking/
+tandemwarrior/          # cloned as ~/tasking
 ├── configs/
 │   ├── taskrc              # Main Taskwarrior configuration
 │   ├── taskrc_mobile       # Lightweight mobile variant (e.g. Termux)
